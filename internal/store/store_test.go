@@ -1,0 +1,110 @@
+package store
+
+import (
+	"testing"
+	"time"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func TestDefaultsAndUps(t *testing.T) {
+	st := openTestStore(t)
+	cfg, err := st.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Interval != 10 || cfg.BatteryLow != 20 || cfg.Mode != "system" {
+		t.Fatalf("默认设置不正确: %+v", cfg)
+	}
+	u := &UPS{Name: "pve", Host: "10.0.0.1", Port: 3551, Role: "master", Enabled: true}
+	if err := st.CreateUps(u); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateUps(&UPS{Name: "dup", Host: "10.0.0.1", Port: 3551, Role: "master", Enabled: true}); err != ErrConflict {
+		t.Fatalf("重复 host:port 应返回冲突, got %v", err)
+	}
+	list, err := st.ListUps()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListUps = %v, %v", list, err)
+	}
+	if err := st.SetLastSerial(u.ID, "SN1"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetUps(u.ID)
+	if err != nil || !got.LastSerial.Valid || got.LastSerial.String != "SN1" {
+		t.Fatalf("LastSerial 未保存: %+v, %v", got, err)
+	}
+}
+
+func TestSamplesAndAggregate(t *testing.T) {
+	st := openTestStore(t)
+	u := &UPS{Name: "pve", Host: "10.0.0.2", Port: 3551, Role: "master", Enabled: true}
+	if err := st.CreateUps(u); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Now().Unix()
+	base = base - base%300
+	f := func(v float64) *float64 { return &v }
+	for i := int64(0); i < 6; i++ {
+		sm := Sample{UPSID: u.ID, TS: base + i*10, Status: "ONLINE", LineV: f(230), LoadPct: f(20), BCharge: f(100), TimeLeft: f(30)}
+		if err := st.InsertSample(sm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := st.QueryRaw(u.ID, base, base+60)
+	if err != nil || len(raw) != 6 {
+		t.Fatalf("QueryRaw = %d, %v", len(raw), err)
+	}
+	if err := st.Aggregate(base, base+300); err != nil {
+		t.Fatal(err)
+	}
+	agg, err := st.QueryAgg(u.ID, base, base+300, 300)
+	if err != nil || len(agg) != 1 {
+		t.Fatalf("QueryAgg = %d, %v", len(agg), err)
+	}
+	if agg[0].LineV == nil || *agg[0].LineV != 230 {
+		t.Fatalf("聚合均值不正确: %+v", agg[0])
+	}
+}
+
+func TestEvents(t *testing.T) {
+	st := openTestStore(t)
+	uid := int64(1)
+	if _, err := st.CreateEvent(&uid, "ups.power.out", "critical", "断电", "{}", true); err != nil {
+		t.Fatal(err)
+	}
+	events, hasMore, err := st.ListEvents(10, 0, "", 0)
+	if err != nil || hasMore || len(events) != 1 {
+		t.Fatalf("ListEvents = %d,%v,%v", len(events), hasMore, err)
+	}
+	counts, err := st.CountEventsByTypeLevel()
+	if err != nil || counts[[2]string{"ups.power.out", "critical"}] != 1 {
+		t.Fatalf("CountEventsByTypeLevel = %v, %v", counts, err)
+	}
+}
+
+func TestSettingsRoundTrip(t *testing.T) {
+	st := openTestStore(t)
+	cfg, _ := st.GetSettings()
+	cfg.Interval = 15
+	cfg.BatteryLow = 25
+	cfg.Theme = "emerald"
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Interval != 15 || got.BatteryLow != 25 || got.Theme != "emerald" {
+		t.Fatalf("设置未保存: %+v", got)
+	}
+}

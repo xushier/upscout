@@ -1,0 +1,231 @@
+# UPScout（UPS 哨兵）
+
+自托管的 UPS 监控面板：通过 apcupsd 的 NIS 协议（TCP 3551）只读采集多台 UPS 状态，提供实时面板、历史曲线、事件中心与多通道通知。无 agent、无 root、无宿主机依赖，单容器即可运行。
+
+- **多节点采集**：同时监控多台 master / slave，按 10 秒间隔并发采集
+- **实时面板**：状态、输入电压、负载、电池容量、剩余时间、电池电压、温度、型号与序列号
+- **历史曲线**：1 小时 / 24 小时 / 7 天 / 30 天 / 1 年，自动降采样
+- **事件中心**：断电、恢复、低电量、通信中断/恢复、序列号变更
+- **主从推断**：根据 `master_host` 与 `SERIALNO` 自动推断并支持手动确认
+- **通知渠道**：ntfy、Gotify、Webhook、企业微信应用、企业微信机器人、Telegram，支持单渠道测试与冷却去重
+- **认证与 API**：Session 登录 + 只读 API Token；提供 REST API 与 Prometheus `/metrics`
+- **界面**：中文、明暗模式、六种主题色、移动端适配
+
+## 快速开始
+
+### Docker Compose
+
+```yaml
+services:
+  upscout:
+    image: ghcr.io/xushier/upscout:latest
+    container_name: upscout
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_USERNAME: admin
+      # ADMIN_PASSWORD: change-me
+    volumes:
+      - ./data:/data
+```
+
+> **重要**：运行镜像基于 distroless，以非 root 用户（uid/gid `65532`）运行。使用 bind mount 时，需要先给数据目录授权，否则无法写入 SQLite：
+>
+> ```bash
+> mkdir -p ./data
+> sudo chown -R 65532:65532 ./data
+> ```
+>
+> 也可以改用命名卷 `upscout-data:/data`，由 Docker 自动处理权限。
+
+启动：
+
+```bash
+docker compose up -d
+docker logs upscout
+```
+
+若未设置 `ADMIN_PASSWORD`，首次启动会自动生成随机管理员密码并打印在容器日志中。登录后可在「设置 → 账号安全」中修改用户名与密码。
+
+### docker run
+
+```bash
+mkdir -p ./data
+sudo chown -R 65532:65532 ./data
+
+docker run -d \
+  --name upscout \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -v "$(pwd)/data:/data" \
+  -e TZ=Asia/Shanghai \
+  -e ADMIN_USERNAME=admin \
+  -e ADMIN_PASSWORD=change-me \
+  ghcr.io/xushier/upscout:latest
+```
+
+### 反向代理
+
+建议在容器前使用 Nginx / Caddy / Traefik 提供 HTTPS。若代理可信，保持 `TRUST_PROXY=true` 以获取真实客户端 IP；直接暴露时请改为 `false`。
+
+## 配置
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `PORT` | `8080` | HTTP 监听端口 |
+| `DATA_DIR` | `/data` | SQLite 数据目录 |
+| `ADMIN_USERNAME` | `admin` | 首次启动创建的管理员用户名 |
+| `ADMIN_PASSWORD` | 随机生成 | 首次启动设置的管理员密码；已初始化后不会覆盖 |
+| `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `TRUST_PROXY` | `true` | 是否信任 `X-Forwarded-For` / `X-Real-IP` |
+| `TZ` | `Asia/Shanghai` | 时区 |
+
+## 使用说明
+
+### 添加 UPS
+
+每台被监控机器需要安装并运行 apcupsd，且开启 NIS 服务：
+
+```conf
+# /etc/apcupsd/apcupsd.conf
+NETSERVER on
+NISIP 0.0.0.0
+```
+
+在「总览 → 添加 UPS」中填写 apcupsd 所在机器的 IP / 域名与端口（默认 `3551`）。程序只会发送 `status` 命令并读取状态，不会修改任何配置。
+
+### 主从关系
+
+- 主节点：通过 USB 连接 UPS 的机器；
+- 从节点：`role = slave`，并填写 `master_host`（主节点 IP 或主机名）。
+
+UPScout 会结合 `SERIALNO` 自动推断主从关系，并显示「推断 / 序列号一致 / 已确认 / 关联存疑 / 未匹配」等状态。推断结果可在详情页手动确认或解除。
+
+### 通知
+
+在「通知渠道」中添加渠道并设置最低通知级别与冷却时间：
+
+- 严重事件（断电、低电量、通信中断）不受冷却限制；
+- 冷却按「渠道 + UPS + 事件类型」去重，发送成功后才记录；
+- 每个渠道均可「测试通知」，未保存的配置也能直接测试；
+- Token / Secret 等密钥在接口返回时会脱敏为 `****` + 后 4 位。
+
+### API 与 Prometheus
+
+外部程序可使用 `Authorization: Bearer <token>` 访问 API。Token 在「设置 → API Token」中创建，仅具备只读权限。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/v1/auth/login` | 登录 |
+| `POST` | `/api/v1/auth/logout` | 退出 |
+| `GET` | `/api/v1/auth/me` | 当前身份 |
+| `PUT` | `/api/v1/auth/account` | 修改用户名 / 密码 |
+| `GET` / `POST` | `/api/v1/ups` | UPS 列表 / 新增 |
+| `PUT` / `DELETE` | `/api/v1/ups/{id}` | 修改 / 删除 |
+| `POST` | `/api/v1/ups/{id}/link` | 确认或解除主从关联 |
+| `GET` | `/api/v1/ups/{id}/samples` | 历史采样（`from` / `to` / `step=raw\|5m\|auto`） |
+| `GET` | `/api/v1/events` | 事件列表（`limit` / `before` / `level` / `ups_id`） |
+| `GET` / `POST` | `/api/v1/channels` | 通知渠道 |
+| `PUT` / `DELETE` | `/api/v1/channels/{id}` | 修改 / 删除渠道 |
+| `POST` | `/api/v1/channels/test` | 测试通知 |
+| `GET` / `PUT` | `/api/v1/settings` | 全局设置 |
+| `GET` / `POST` | `/api/v1/tokens` | API Token |
+| `DELETE` | `/api/v1/tokens/{id}` | 删除 Token |
+| `GET` | `/api/v1/meta` | 版本与更新日志 |
+| `GET` | `/healthz` | 健康检查 |
+| `GET` | `/metrics` | Prometheus 指标 |
+
+Prometheus 抓取示例：
+
+```yaml
+scrape_configs:
+  - job_name: upscout
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["192.168.1.10:8080"]
+```
+
+### 数据保留
+
+| 数据 | 默认保留 |
+|---|---|
+| 原始采样 | 7 天 |
+| 5 分钟聚合 | 365 天 |
+| 事件 | 最近 1000 条 / 180 天 |
+| 登录会话 | 过期即删 |
+
+保留策略可在设置页调整。备份时建议先停止容器，再复制整个 `data` 目录（包含 SQLite 的 `-wal` / `-shm` 文件）。
+
+## 开发
+
+依赖：Go 1.26+、Node.js 22+。
+
+```bash
+# 后端
+go run ./cmd/upscout
+
+# 前端（另一个终端）
+cd web
+npm install
+npm run dev
+```
+
+开发服务器 `http://localhost:5173` 会将 `/api`、`/metrics`、`/healthz` 代理到 `http://127.0.0.1:8080`。本地调试可设置：
+
+```bash
+# Linux / macOS
+ADMIN_PASSWORD=admin12345 DATA_DIR=./data go run ./cmd/upscout
+```
+
+```powershell
+# Windows PowerShell
+$env:ADMIN_PASSWORD="admin12345"; $env:DATA_DIR="./data"; go run ./cmd/upscout
+```
+
+常用命令：
+
+```bash
+go build ./...       # 编译后端
+go test ./...        # 运行测试
+cd web && npm run build
+```
+
+`scripts/build.sh` 会先构建前端，将产物复制到 `internal/web/dist`，再编译带版本信息的二进制到 `bin/upscout`；`scripts/dev.sh` 同时启动后端与 Vite。
+
+## 项目结构
+
+```
+cmd/upscout/          程序入口
+internal/api/         REST API、认证中间件、Prometheus 指标、静态资源
+internal/auth/        Session、API Token、密码与登录限流
+internal/collector/   NIS 采集、字段解析、状态机、主从推断、历史聚合
+internal/notifier/    通知渠道适配器、冷却去重、测试发送
+internal/store/       SQLite 迁移、采样、事件、设置、渠道
+internal/version/     CHANGELOG 解析与版本信息
+web/                  React + TypeScript + Vite + Tailwind CSS 前端
+scripts/              本地构建与开发脚本
+```
+
+## 发布
+
+推送 `v*` 标签会触发 GitHub Actions，构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+镜像标签包括 `latest`、`1.0.0` 与 `1.0`。版本、提交号与构建时间通过 Docker build args 写入二进制。
+
+## 安全与限制
+
+- apcupsd NIS 为明文协议，仅建议在可信内网使用；跨网段请走 VPN 或反向代理隧道。
+- 通知渠道密钥在数据库中未加密存储，请妥善保护宿主机数据目录。
+- 登录失败按 IP 限流（1 分钟 5 次，锁定 5 分钟）；写接口校验 `Origin`。
+- 容器以非 root 运行，无法修改 apcupsd 配置，也不读取宿主机文件。
+
+## License
+
+MIT

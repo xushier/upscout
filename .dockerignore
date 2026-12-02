@@ -1,0 +1,15 @@
+.git
+.github
+.gitignore
+.dockerignore
+.idea
+.vscode
+web/node_modules
+web/dist
+internal/web/dist
+data
+bin
+*.db
+*.db-shm
+*.db-wal
+upscout-design.md

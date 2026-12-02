@@ -1,0 +1,238 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	ErrNotFound = errors.New("记录不存在")
+	ErrConflict = errors.New("记录已存在")
+)
+
+// UPS 表示一个采集端点。
+type UPS struct {
+	ID         int64
+	Name       string
+	Host       string
+	Port       int
+	Role       string
+	MasterHost string
+	ParentID   sql.NullInt64
+	LinkState  sql.NullString
+	LastSerial sql.NullString
+	Enabled    bool
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+// Sample 是一条采样记录。
+type Sample struct {
+	UPSID    int64    `json:"-"`
+	TS       int64    `json:"ts"`
+	Status   string   `json:"status"`
+	LineV    *float64 `json:"linev"`
+	LoadPct  *float64 `json:"loadpct"`
+	BCharge  *float64 `json:"bcharge"`
+	TimeLeft *float64 `json:"timeleft"`
+	BattV    *float64 `json:"battv"`
+	ITemp    *float64 `json:"itemp"`
+	NumXfers *int64   `json:"numxfers,omitempty"`
+	TOnBatt  *int64   `json:"tonbatt,omitempty"`
+}
+
+// Event 是一条事件记录。
+type Event struct {
+	ID        int64  `json:"id"`
+	UPSID     *int64 `json:"ups_id"`
+	Type      string `json:"type"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
+	Detail    string `json:"-"`
+	CreatedAt int64  `json:"created_at"`
+	Notified  bool   `json:"notified"`
+}
+
+// Channel 是通知渠道。
+type Channel struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	Config    string `json:"config"`
+	Enabled   bool   `json:"enabled"`
+	MinLevel  string `json:"min_level"`
+	Cooldown  int    `json:"cooldown"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// APIToken 是外部调用令牌（不含明文）。
+type APIToken struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	CreatedAt  int64  `json:"created_at"`
+	LastUsedAt *int64 `json:"last_used_at"`
+}
+
+func nowUnix() int64 { return time.Now().Unix() }
+
+func (s *Store) ListUps() ([]UPS, error) {
+	rows, err := s.db.Query(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UPS
+	for rows.Next() {
+		var u UPS
+		var enabled int
+		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, err
+		}
+		u.Enabled = enabled == 1
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetUps(id int64) (*UPS, error) {
+	row := s.db.QueryRow(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
+	return scanUps(row)
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanUps(row rowScanner) (*UPS, error) {
+	var u UPS
+	var enabled int
+	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.Enabled = enabled == 1
+	return &u, nil
+}
+
+func (s *Store) upsExists(host string, port int, excludeID int64) (bool, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM ups WHERE host = ? AND port = ? AND id <> ? LIMIT 1`, host, port, excludeID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) CreateUps(u *UPS) error {
+	exists, err := s.upsExists(u.Host, u.Port, 0)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrConflict
+	}
+	now := nowUnix()
+	res, err := s.db.Exec(`INSERT INTO ups(name, host, port, role, master_host, enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		u.Name, u.Host, u.Port, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), now, now)
+	if err != nil {
+		return err
+	}
+	u.ID, _ = res.LastInsertId()
+	u.CreatedAt, u.UpdatedAt = now, now
+	return nil
+}
+
+func (s *Store) UpdateUps(u *UPS) error {
+	exists, err := s.upsExists(u.Host, u.Port, u.ID)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrConflict
+	}
+	res, err := s.db.Exec(`UPDATE ups SET name=?, host=?, port=?, role=?, master_host=?, enabled=?, updated_at=? WHERE id=?`,
+		u.Name, u.Host, u.Port, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), nowUnix(), u.ID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteUps(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM sample WHERE ups_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM sample_agg WHERE ups_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM event WHERE ups_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE ups SET parent_id=NULL, link_state=NULL WHERE parent_id=?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM ups WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// SetLink 更新主从关联；state 为空时清空关联。
+func (s *Store) SetLink(id int64, parentID *int64, state string) error {
+	var pid any
+	if parentID != nil {
+		pid = *parentID
+	}
+	var st any
+	if state != "" {
+		st = state
+	}
+	_, err := s.db.Exec(`UPDATE ups SET parent_id=?, link_state=?, updated_at=? WHERE id=?`, pid, st, nowUnix(), id)
+	return err
+}
+
+func (s *Store) SetLastSerial(id int64, serial string) error {
+	_, err := s.db.Exec(`UPDATE ups SET last_serial=? WHERE id=?`, nullString(serial), id)
+	return err
+}
+
+func (s *Store) FindMasterByHost(host string) (*UPS, error) {
+	row := s.db.QueryRow(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at
+		FROM ups WHERE role='master' AND lower(host)=lower(?) ORDER BY id LIMIT 1`, strings.TrimSpace(host))
+	return scanUps(row)
+}
+
+func nullString(s string) any {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return s
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

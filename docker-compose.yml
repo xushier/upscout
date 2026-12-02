@@ -1,0 +1,18 @@
+services:
+  upscout:
+    image: ghcr.io/xushier/upscout:latest
+    container_name: upscout
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_USERNAME: admin
+      # 首次启动前可设置管理员密码；留空则自动生成并打印在容器日志中
+      # ADMIN_PASSWORD: change-me
+      LOG_LEVEL: info
+      TRUST_PROXY: "true"
+    volumes:
+      # distroless 以非 root（uid 65532）运行，首次启动前请执行：
+      #   mkdir -p ./data && sudo chown -R 65532:65532 ./data
+      - ./data:/data

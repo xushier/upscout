@@ -1,0 +1,144 @@
+package collector
+
+import (
+	"context"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseNumber(t *testing.T) {
+	cases := []struct {
+		in   string
+		want float64
+		ok   bool
+	}{
+		{"231.0 Volts", 231.0, true},
+		{"18.0 Percent", 18.0, true},
+		{"-5.5", -5.5, true},
+		{"  28.0 C ", 28.0, true},
+		{"N/A", 0, false},
+		{"", 0, false},
+		{"abc", 0, false},
+	}
+	for _, c := range cases {
+		got, ok := parseNumber(c.in)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("parseNumber(%q) = %v,%v want %v,%v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestParseFields(t *testing.T) {
+	fields := map[string]string{
+		"STATUS":   "ONBATT",
+		"LINEV":    "230.0 Volts",
+		"LOADPCT":  "18.0 Percent",
+		"BCHARGE":  "100.0 Percent",
+		"TIMELEFT": "28.0 Minutes",
+		"BATTV":    "13.6 Volts",
+		"ITEMP":    "28.0 C",
+		"MODEL":    "Back-UPS 850",
+		"SERIALNO": "AS1234567890",
+		"HOSTNAME": "pve",
+		"NUMXFERS": "3",
+		"TONBATT":  "120 Seconds",
+	}
+	r := ParseFields(fields)
+	if r.LineV == nil || *r.LineV != 230 {
+		t.Fatalf("LINEV 解析错误: %v", r.LineV)
+	}
+	if r.NumXfers == nil || *r.NumXfers != 3 {
+		t.Fatalf("NUMXFERS 解析错误: %v", r.NumXfers)
+	}
+	if r.TOnBatt == nil || *r.TOnBatt != 120 {
+		t.Fatalf("TONBATT 解析错误: %v", r.TOnBatt)
+	}
+	if r.Model != "Back-UPS 850" || r.SerialNo != "AS1234567890" || r.Hostname != "pve" {
+		t.Fatalf("设备信息解析错误: %+v", r)
+	}
+}
+
+func TestParseStatus(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	cases := []struct {
+		raw      string
+		bcharge  *float64
+		timeleft *float64
+		want     string
+	}{
+		{"ONLINE", f(100), f(30), "ONLINE"},
+		{"ONBATT", f(90), f(20), "ONBATT"},
+		{"LOWBATT", f(50), f(20), "LOWBATT"},
+		{"ONBATT", f(15), f(20), "LOWBATT"},
+		{"ONBATT", f(90), f(3), "LOWBATT"},
+		{"", nil, nil, "UNKNOWN"},
+	}
+	for _, c := range cases {
+		if got := ParseStatus(c.raw, c.bcharge, c.timeleft, 20, 5); got != c.want {
+			t.Errorf("ParseStatus(%q) = %s want %s", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestParseLine(t *testing.T) {
+	k, v, ok := ParseLine("LINEV   : 231.0 Volts")
+	if !ok || k != "LINEV" || v != "231.0 Volts" {
+		t.Fatalf("ParseLine = %q,%q,%v", k, v, ok)
+	}
+	if _, _, ok := ParseLine("no colon"); ok {
+		t.Fatal("无冒号行不应解析成功")
+	}
+}
+
+func TestFetchNIS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 32)
+		_, _ = conn.Read(buf)
+		_, _ = conn.Write([]byte("APC      : 001,036,0843\nSTATUS   : ONLINE\nLINEV    : 231.0 Volts\nEND APC\n"))
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	fields, err := FetchNIS(context.Background(), "127.0.0.1", port, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(fields["STATUS"]) != "ONLINE" {
+		t.Fatalf("STATUS = %q", fields["STATUS"])
+	}
+}
+
+func TestStateTransitions(t *testing.T) {
+	cases := []struct {
+		prev, next string
+		want       []string
+	}{
+		{"ONLINE", "ONBATT", []string{"ups.power.out"}},
+		{"ONBATT", "LOWBATT", []string{"ups.lowbattery"}},
+		{"LOWBATT", "ONLINE", []string{"ups.power.back"}},
+		{"LOWBATT", "ONBATT", []string{"ups.battery.recovered"}},
+		{"ONBATT", "ONLINE", []string{"ups.power.back"}},
+		{"ONLINE", "ONLINE", nil},
+		{"UNKNOWN", "ONBATT", nil},
+	}
+	for _, c := range cases {
+		got := StateTransitions(c.prev, c.next)
+		var names []string
+		for _, tr := range got {
+			names = append(names, tr.Type)
+		}
+		if strings.Join(names, ",") != strings.Join(c.want, ",") {
+			t.Errorf("StateTransitions(%s→%s) = %v want %v", c.prev, c.next, names, c.want)
+		}
+	}
+}

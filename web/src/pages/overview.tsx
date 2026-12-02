@@ -1,0 +1,310 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  BatteryCharging,
+  BatteryMedium,
+  Clock,
+  Gauge,
+  Link2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  PlugZap,
+  RefreshCw,
+  Thermometer,
+  Trash2,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
+import type { Ups } from "@/lib/types";
+import { minutesShort, num, pct, relativeTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { StatusBadge } from "@/components/status-badge";
+import { MiniChart } from "@/components/mini-chart";
+import { EmptyState } from "@/components/empty-state";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { UpsFormDialog } from "@/components/ups-form-dialog";
+
+function Metric({
+  icon: Icon,
+  label,
+  value,
+  unit,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  unit?: string;
+}) {
+  return (
+    <div className="rounded-lg bg-muted/50 px-2 py-1.5">
+      <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+        <Icon className="size-3" />
+        {label}
+      </div>
+      <div className="mt-0.5 truncate text-sm font-semibold tabular-nums">
+        {value}
+        {unit ? <span className="ml-0.5 text-[10px] font-normal text-muted-foreground">{unit}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+export default function OverviewPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Ups | null>(null);
+  const [deleting, setDeleting] = useState<Ups | null>(null);
+
+  const upsQuery = useQuery({
+    queryKey: ["ups"],
+    queryFn: api.listUps,
+    refetchInterval: 5_000,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => api.deleteUps(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ups"] });
+      toast.success("UPS 已删除");
+      setDeleting(null);
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "删除失败"),
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: (id: number) => api.linkUps(id, "confirm"),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ups"] });
+      toast.success("已确认主从关联");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "操作失败"),
+  });
+
+  const items = upsQuery.data?.items ?? [];
+  const counts = useMemo(() => {
+    let online = 0;
+    let battery = 0;
+    let abnormal = 0;
+    for (const u of items) {
+      if (u.status === "ONLINE") online += 1;
+      else if (u.status === "ONBATT") battery += 1;
+      else if (u.status === "LOWBATT" || u.status === "COMM_LOST") abnormal += 1;
+    }
+    return { online, battery, abnormal };
+  }, [items]);
+
+  function openCreate() {
+    setEditing(null);
+    setFormOpen(true);
+  }
+
+  function openEdit(ups: Ups) {
+    setEditing(ups);
+    setFormOpen(true);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight md:text-2xl">总览</h1>
+          <p className="mt-1 text-xs text-muted-foreground md:text-sm">
+            {items.length === 0
+              ? "添加 UPS 后开始实时监控"
+              : `共 ${items.length} 个节点 · 在线 ${counts.online} · 电池供电 ${counts.battery} · 异常 ${counts.abnormal}`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => upsQuery.refetch()}
+            disabled={upsQuery.isFetching}
+            title="刷新"
+          >
+            <RefreshCw className={cn(upsQuery.isFetching && "animate-spin")} />
+            <span className="hidden sm:inline">刷新</span>
+          </Button>
+          <Button size="sm" onClick={openCreate}>
+            <Plus />
+            添加 UPS
+          </Button>
+        </div>
+      </div>
+
+      {upsQuery.isError ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="读取 UPS 列表失败"
+          description={upsQuery.error instanceof ApiError ? upsQuery.error.message : "请检查网络或稍后重试"}
+          action={
+            <Button variant="outline" size="sm" onClick={() => upsQuery.refetch()}>
+              重试
+            </Button>
+          }
+        />
+      ) : upsQuery.isLoading ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-[260px] animate-pulse rounded-xl border bg-card" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={PlugZap}
+          title="还没有添加 UPS"
+          description="填写 apcupsd 所在机器的地址，UPScout 会通过 NIS 协议（3551）只读采集 UPS 状态。"
+          action={
+            <Button size="sm" onClick={openCreate}>
+              <Plus />
+              添加第一个 UPS
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map((u) => (
+            <div
+              key={u.id}
+              role="link"
+              tabIndex={0}
+              onClick={() => navigate(`/ups/${u.id}`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") navigate(`/ups/${u.id}`);
+              }}
+              className="cursor-pointer outline-none"
+            >
+              <Card className="h-full transition-all hover:border-primary/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring/40">
+                <CardHeader className="gap-2 p-4 pb-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="truncate text-[15px] font-semibold">{u.name}</h3>
+                        {u.role === "slave" ? (
+                          <Badge variant="outline" className="px-1.5 text-[10px]">
+                            从节点
+                          </Badge>
+                        ) : null}
+                        {!u.enabled ? (
+                          <Badge variant="muted" className="px-1.5 text-[10px]">
+                            已停用
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {u.host}:{u.port}
+                        {u.hostname ? ` · ${u.hostname}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <StatusBadge status={u.status} />
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="更多操作"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <MoreHorizontal />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEdit(u);
+                            }}
+                          >
+                            <Pencil />
+                            编辑
+                          </DropdownMenuItem>
+                          {u.parent_id != null && u.link_state !== "confirmed" ? (
+                            <DropdownMenuItem
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                linkMutation.mutate(u.id);
+                              }}
+                            >
+                              <Link2 />
+                              确认主从关联
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleting(u);
+                            }}
+                          >
+                            <Trash2 />
+                            删除
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 p-4 pt-1">
+                  <div className="grid grid-cols-3 gap-2">
+                    <Metric icon={Zap} label="电压" value={num(u.linev, 0)} unit="V" />
+                    <Metric icon={Gauge} label="负载" value={pct(u.loadpct)} />
+                    <Metric icon={BatteryCharging} label="电池" value={pct(u.bcharge)} />
+                    <Metric icon={Clock} label="续航" value={minutesShort(u.timeleft)} />
+                    <Metric icon={BatteryMedium} label="电池电压" value={num(u.battv, 1)} unit="V" />
+                    <Metric icon={Thermometer} label="温度" value={num(u.itemp, 1)} unit="℃" />
+                  </div>
+                  <MiniChart upsId={u.id} />
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>更新于 {relativeTime(u.updated_at)}</span>
+                    {u.link_hint ? (
+                      <span className="truncate text-warning">{u.link_hint}</span>
+                    ) : u.children.length > 0 ? (
+                      <span className="shrink-0">{u.children.length} 个从节点</span>
+                    ) : u.last_error ? (
+                      <span className="truncate text-destructive">{u.last_error}</span>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <UpsFormDialog open={formOpen} onOpenChange={setFormOpen} ups={editing} />
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title={`删除「${deleting?.name ?? ""}」？`}
+        description="删除后将停止采集，并移除相关的历史采样与事件记录，该操作不可恢复。"
+        confirmText="删除"
+        destructive
+        loading={deleteMutation.isPending}
+        onConfirm={() => {
+          if (deleting) deleteMutation.mutate(deleting.id);
+        }}
+      />
+    </div>
+  );
+}

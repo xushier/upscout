@@ -1,0 +1,24 @@
+# Go
+bin/
+*.exe
+*.test
+*.out
+
+# 前端构建产物
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+internal/web/dist/assets/
+
+# 运行时数据
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

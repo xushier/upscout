@@ -1,0 +1,413 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/xushier/upscout/internal/store"
+)
+
+type childView struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Host      string `json:"host"`
+	Status    string `json:"status"`
+	LinkState string `json:"link_state"`
+}
+
+type upsView struct {
+	ID           int64       `json:"id"`
+	Name         string      `json:"name"`
+	Host         string      `json:"host"`
+	Port         int         `json:"port"`
+	Role         string      `json:"role"`
+	MasterHost   string      `json:"master_host"`
+	Enabled      bool        `json:"enabled"`
+	Status       string      `json:"status"`
+	Online       bool        `json:"online"`
+	Hostname     string      `json:"hostname"`
+	Model        string      `json:"model"`
+	SerialNo     string      `json:"serialno"`
+	Firmware     string      `json:"firmware"`
+	LineV        *float64    `json:"linev"`
+	LoadPct      *float64    `json:"loadpct"`
+	BCharge      *float64    `json:"bcharge"`
+	TimeLeft     *float64    `json:"timeleft"`
+	BattV        *float64    `json:"battv"`
+	ITemp        *float64    `json:"itemp"`
+	CommFailures int         `json:"comm_failures"`
+	LastError    string      `json:"last_error,omitempty"`
+	UpdatedAt    int64       `json:"updated_at"`
+	ParentID     *int64      `json:"parent_id"`
+	LinkState    *string     `json:"link_state"`
+	LinkHint     string      `json:"link_hint,omitempty"`
+	Children     []childView `json:"children"`
+}
+
+func (s *Server) buildUpsViews() ([]upsView, error) {
+	list, err := s.store.ListUps()
+	if err != nil {
+		return nil, err
+	}
+	snaps := s.manager.Snapshots()
+	views := make([]upsView, 0, len(list))
+	byID := make(map[int64]upsView, len(list))
+	for _, u := range list {
+		sn := snaps[u.ID]
+		if sn.Status == "" {
+			sn.Status = "UNKNOWN"
+		}
+		v := upsView{
+			ID: u.ID, Name: u.Name, Host: u.Host, Port: u.Port, Role: u.Role,
+			MasterHost: u.MasterHost, Enabled: u.Enabled,
+			Status: sn.Status, Online: sn.Online,
+			Hostname: sn.Hostname, Model: sn.Model, SerialNo: sn.SerialNo, Firmware: sn.Firmware,
+			LineV: sn.LineV, LoadPct: sn.LoadPct, BCharge: sn.BCharge, TimeLeft: sn.TimeLeft,
+			BattV: sn.BattV, ITemp: sn.ITemp,
+			CommFailures: sn.CommFailures, LastError: sn.LastError, UpdatedAt: sn.LastSuccess,
+			Children: []childView{},
+		}
+		if u.ParentID.Valid {
+			pid := u.ParentID.Int64
+			v.ParentID = &pid
+		}
+		if u.LinkState.Valid {
+			ls := u.LinkState.String
+			v.LinkState = &ls
+		}
+		views = append(views, v)
+		byID[u.ID] = v
+	}
+	for i := range views {
+		v := &views[i]
+		for _, child := range views {
+			if child.ParentID != nil && *child.ParentID == v.ID {
+				ls := ""
+				if child.LinkState != nil {
+					ls = *child.LinkState
+				}
+				v.Children = append(v.Children, childView{ID: child.ID, Name: child.Name, Host: child.Host, Status: child.Status, LinkState: ls})
+			}
+		}
+	}
+	applyLinkHints(views)
+	return views, nil
+}
+
+func applyLinkHints(views []upsView) {
+	groups := map[string][]int{}
+	for i, v := range views {
+		if v.SerialNo == "" {
+			continue
+		}
+		groups[v.SerialNo] = append(groups[v.SerialNo], i)
+	}
+	for _, idxs := range groups {
+		if len(idxs) < 2 {
+			continue
+		}
+		hostnames := map[string]struct{}{}
+		for _, i := range idxs {
+			if h := strings.TrimSpace(views[i].Hostname); h != "" {
+				hostnames[h] = struct{}{}
+			}
+		}
+		if len(hostnames) < 2 {
+			continue
+		}
+		for _, i := range idxs {
+			if views[i].ParentID == nil {
+				views[i].LinkHint = "疑似主从关系，请确认"
+			}
+		}
+	}
+}
+
+func (s *Server) handleListUps(w http.ResponseWriter, _ *http.Request) {
+	views, err := s.buildUpsViews()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "读取 UPS 列表失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": views})
+}
+
+type upsRequest struct {
+	Name       string `json:"name"`
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	Role       string `json:"role"`
+	MasterHost string `json:"master_host"`
+	Enabled    *bool  `json:"enabled"`
+}
+
+func normalizeUpsRequest(req *upsRequest) error {
+	req.Name = strings.TrimSpace(req.Name)
+	req.Host = strings.TrimSpace(req.Host)
+	req.MasterHost = strings.TrimSpace(req.MasterHost)
+	if req.Name == "" {
+		return fmt.Errorf("名称不能为空")
+	}
+	if req.Host == "" || strings.ContainsAny(req.Host, " /\\") {
+		return fmt.Errorf("host 只填 IP 或域名")
+	}
+	if req.Port == 0 {
+		req.Port = 3551
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return fmt.Errorf("端口需在 1-65535 之间")
+	}
+	if req.Role == "" {
+		req.Role = "master"
+	}
+	if req.Role != "master" && req.Role != "slave" {
+		return fmt.Errorf("role 必须是 master 或 slave")
+	}
+	if req.Role == "master" {
+		req.MasterHost = ""
+	}
+	if req.Role == "slave" && req.MasterHost == "" {
+		return fmt.Errorf("从节点需要填写 master_host")
+	}
+	return nil
+}
+
+func (s *Server) handleCreateUps(w http.ResponseWriter, r *http.Request) {
+	var req upsRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体格式错误")
+		return
+	}
+	if err := normalizeUpsRequest(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	u := &store.UPS{Name: req.Name, Host: req.Host, Port: req.Port, Role: req.Role, MasterHost: req.MasterHost, Enabled: enabled}
+	if err := s.store.CreateUps(u); err != nil {
+		if mapStoreError(w, err) {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "保存 UPS 失败")
+		return
+	}
+	s.manager.Reload()
+	views, _ := s.buildUpsViews()
+	for _, v := range views {
+		if v.ID == u.ID {
+			writeJSON(w, http.StatusCreated, v)
+			return
+		}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": u.ID})
+}
+
+func (s *Server) handleUpdateUps(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	old, err := s.store.GetUps(id)
+	if err != nil {
+		if !mapStoreError(w, err) {
+			writeError(w, http.StatusInternalServerError, "internal", "读取 UPS 失败")
+		}
+		return
+	}
+	var req upsRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体格式错误")
+		return
+	}
+	if err := normalizeUpsRequest(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
+	u := *old
+	u.Name, u.Host, u.Port, u.Role, u.MasterHost = req.Name, req.Host, req.Port, req.Role, req.MasterHost
+	if req.Enabled != nil {
+		u.Enabled = *req.Enabled
+	}
+	if err := s.store.UpdateUps(&u); err != nil {
+		if mapStoreError(w, err) {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "保存 UPS 失败")
+		return
+	}
+	hostChanged := old.Host != u.Host || old.Port != u.Port
+	masterChanged := old.MasterHost != u.MasterHost || old.Role != u.Role
+	if hostChanged {
+		_ = s.store.SetLastSerial(u.ID, "")
+	}
+	if hostChanged || masterChanged {
+		_ = s.store.SetLink(u.ID, nil, "")
+	}
+	s.manager.Reload()
+	views, _ := s.buildUpsViews()
+	for _, v := range views {
+		if v.ID == u.ID {
+			writeJSON(w, http.StatusOK, v)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDeleteUps(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	if err := s.store.DeleteUps(id); err != nil {
+		if mapStoreError(w, err) {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "删除 UPS 失败")
+		return
+	}
+	s.manager.Reload()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+type linkRequest struct {
+	Action string `json:"action"`
+}
+
+func (s *Server) handleLinkUps(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	var req linkRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体格式错误")
+		return
+	}
+	u, err := s.store.GetUps(id)
+	if err != nil {
+		if !mapStoreError(w, err) {
+			writeError(w, http.StatusInternalServerError, "internal", "读取 UPS 失败")
+		}
+		return
+	}
+	switch req.Action {
+	case "confirm":
+		if !u.ParentID.Valid {
+			writeError(w, http.StatusBadRequest, "no_parent", "当前没有可确认的关联")
+			return
+		}
+		if err := s.store.SetLink(id, &u.ParentID.Int64, "confirmed"); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "更新关联失败")
+			return
+		}
+	case "unlink":
+		if err := s.store.SetLink(id, nil, ""); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "更新关联失败")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_action", "action 必须是 confirm 或 unlink")
+		return
+	}
+	s.manager.Reload()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSamples(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	if _, err := s.store.GetUps(id); err != nil {
+		if !mapStoreError(w, err) {
+			writeError(w, http.StatusInternalServerError, "internal", "读取 UPS 失败")
+		}
+		return
+	}
+	now := time.Now().Unix()
+	to := parseIntDefault(r.URL.Query().Get("to"), now)
+	from := parseIntDefault(r.URL.Query().Get("from"), to-3600)
+	if from >= to {
+		writeError(w, http.StatusBadRequest, "invalid_range", "from 必须小于 to")
+		return
+	}
+	if to-from > 366*86400 {
+		writeError(w, http.StatusBadRequest, "invalid_range", "时间区间不能超过 366 天")
+		return
+	}
+	stepReq := r.URL.Query().Get("step")
+	if stepReq == "" {
+		stepReq = "auto"
+	}
+	var items []store.Sample
+	resolved := stepReq
+	switch stepReq {
+	case "raw":
+		if to-from > 7*86400 {
+			writeError(w, http.StatusBadRequest, "invalid_range", "raw 数据最长支持 7 天")
+			return
+		}
+		items, err = s.store.QueryRaw(id, from, to)
+	case "5m":
+		items, err = s.store.QueryAgg(id, from, to, 300)
+	case "auto":
+		span := to - from
+		switch {
+		case span <= 2*3600:
+			resolved = "raw"
+			items, err = s.store.QueryRaw(id, from, to)
+		case span <= 8*86400:
+			resolved = "5m"
+			items, err = s.store.QueryAgg(id, from, to, 300)
+		case span <= 35*86400:
+			resolved = "30m"
+			items, err = s.store.QueryAgg(id, from, to, 1800)
+		default:
+			resolved = "6h"
+			items, err = s.store.QueryAgg(id, from, to, 21600)
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_step", "step 仅支持 raw / 5m / auto")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "查询历史数据失败")
+		return
+	}
+	if items == nil {
+		items = []store.Sample{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"step": resolved, "items": items})
+}
+
+func parseID(r *http.Request, name string) (int64, error) {
+	id, err := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid id")
+	}
+	return id, nil
+}
+
+func parseIntDefault(v string, def int64) int64 {
+	if v == "" {
+		return def
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return def
+	}
+	return n
+}
