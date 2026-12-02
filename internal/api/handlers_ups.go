@@ -21,32 +21,33 @@ type childView struct {
 }
 
 type upsView struct {
-	ID           int64       `json:"id"`
-	Name         string      `json:"name"`
-	Host         string      `json:"host"`
-	Port         int         `json:"port"`
-	Role         string      `json:"role"`
-	MasterHost   string      `json:"master_host"`
-	Enabled      bool        `json:"enabled"`
-	Status       string      `json:"status"`
-	Online       bool        `json:"online"`
-	Hostname     string      `json:"hostname"`
-	Model        string      `json:"model"`
-	SerialNo     string      `json:"serialno"`
-	Firmware     string      `json:"firmware"`
-	LineV        *float64    `json:"linev"`
-	LoadPct      *float64    `json:"loadpct"`
-	BCharge      *float64    `json:"bcharge"`
-	TimeLeft     *float64    `json:"timeleft"`
-	BattV        *float64    `json:"battv"`
-	ITemp        *float64    `json:"itemp"`
-	CommFailures int         `json:"comm_failures"`
-	LastError    string      `json:"last_error,omitempty"`
-	UpdatedAt    int64       `json:"updated_at"`
-	ParentID     *int64      `json:"parent_id"`
-	LinkState    *string     `json:"link_state"`
-	LinkHint     string      `json:"link_hint,omitempty"`
-	Children     []childView `json:"children"`
+	ID           int64             `json:"id"`
+	Name         string            `json:"name"`
+	Host         string            `json:"host"`
+	Port         int               `json:"port"`
+	Role         string            `json:"role"`
+	MasterHost   string            `json:"master_host"`
+	Enabled      bool              `json:"enabled"`
+	Status       string            `json:"status"`
+	Online       bool              `json:"online"`
+	Hostname     string            `json:"hostname"`
+	Model        string            `json:"model"`
+	SerialNo     string            `json:"serialno"`
+	Firmware     string            `json:"firmware"`
+	LineV        *float64          `json:"linev"`
+	LoadPct      *float64          `json:"loadpct"`
+	BCharge      *float64          `json:"bcharge"`
+	TimeLeft     *float64          `json:"timeleft"`
+	BattV        *float64          `json:"battv"`
+	ITemp        *float64          `json:"itemp"`
+	Raw          map[string]string `json:"raw"`
+	CommFailures int               `json:"comm_failures"`
+	LastError    string            `json:"last_error,omitempty"`
+	UpdatedAt    int64             `json:"updated_at"`
+	ParentID     *int64            `json:"parent_id"`
+	LinkState    *string           `json:"link_state"`
+	LinkHint     string            `json:"link_hint,omitempty"`
+	Children     []childView       `json:"children"`
 }
 
 func (s *Server) buildUpsViews() ([]upsView, error) {
@@ -68,7 +69,7 @@ func (s *Server) buildUpsViews() ([]upsView, error) {
 			Status: sn.Status, Online: sn.Online,
 			Hostname: sn.Hostname, Model: sn.Model, SerialNo: sn.SerialNo, Firmware: sn.Firmware,
 			LineV: sn.LineV, LoadPct: sn.LoadPct, BCharge: sn.BCharge, TimeLeft: sn.TimeLeft,
-			BattV: sn.BattV, ITemp: sn.ITemp,
+			BattV: sn.BattV, ITemp: sn.ITemp, Raw: sn.Raw,
 			CommFailures: sn.CommFailures, LastError: sn.LastError, UpdatedAt: sn.LastSuccess,
 			Children: []childView{},
 		}

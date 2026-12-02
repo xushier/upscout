@@ -60,6 +60,33 @@ func TestParseFields(t *testing.T) {
 	if r.Model != "Back-UPS 850" || r.SerialNo != "AS1234567890" || r.Hostname != "pve" {
 		t.Fatalf("设备信息解析错误: %+v", r)
 	}
+	if r.Raw["LINEV"] != "230.0 Volts" || r.Raw["TONBATT"] != "120 Seconds" {
+		t.Fatalf("原始字段缺失: %+v", r.Raw)
+	}
+}
+
+func TestParseFieldsWithoutLineV(t *testing.T) {
+	// 部分 UPS（如 SANTAK TG-BOX）只上报输出电压，不上报输入电压/电池电压/温度。
+	fields := map[string]string{
+		"STATUS":   "ONLINE",
+		"UPSNAME":  "TG-BOX850",
+		"MODEL":    "SANTAK TG-BOX",
+		"LOADPCT":  "19.0 Percent",
+		"BCHARGE":  "100.0 Percent",
+		"TIMELEFT": "26.0 Minutes",
+		"OUTPUTV":  "230.0 Volts",
+		"NUMXFERS": "0",
+	}
+	r := ParseFields(fields)
+	if r.LineV != nil || r.BattV != nil || r.ITemp != nil {
+		t.Fatalf("不应解析出不存在的字段: %+v", r)
+	}
+	if r.Raw["OUTPUTV"] != "230.0 Volts" {
+		t.Fatalf("OUTPUTV 原始字段缺失: %+v", r.Raw)
+	}
+	if r.LoadPct == nil || *r.LoadPct != 19 {
+		t.Fatalf("LOADPCT 解析错误: %v", r.LoadPct)
+	}
 }
 
 func TestParseStatus(t *testing.T) {

@@ -39,23 +39,24 @@ type state struct {
 
 // Snapshot 是 API 展示用的运行时快照。
 type Snapshot struct {
-	Status       string   `json:"status"`
-	Online       bool     `json:"online"`
-	Hostname     string   `json:"hostname"`
-	Model        string   `json:"model"`
-	SerialNo     string   `json:"serialno"`
-	Firmware     string   `json:"firmware"`
-	LineV        *float64 `json:"linev"`
-	LoadPct      *float64 `json:"loadpct"`
-	BCharge      *float64 `json:"bcharge"`
-	TimeLeft     *float64 `json:"timeleft"`
-	BattV        *float64 `json:"battv"`
-	ITemp        *float64 `json:"itemp"`
-	LastSuccess  int64    `json:"last_success"`
-	CommFailures int      `json:"comm_failures"`
-	LastError    string   `json:"last_error"`
-	SuccessTotal int64    `json:"success_total"`
-	FailureTotal int64    `json:"failure_total"`
+	Status       string            `json:"status"`
+	Online       bool              `json:"online"`
+	Hostname     string            `json:"hostname"`
+	Model        string            `json:"model"`
+	SerialNo     string            `json:"serialno"`
+	Firmware     string            `json:"firmware"`
+	LineV        *float64          `json:"linev"`
+	LoadPct      *float64          `json:"loadpct"`
+	BCharge      *float64          `json:"bcharge"`
+	TimeLeft     *float64          `json:"timeleft"`
+	BattV        *float64          `json:"battv"`
+	ITemp        *float64          `json:"itemp"`
+	Raw          map[string]string `json:"raw"`
+	LastSuccess  int64             `json:"last_success"`
+	CommFailures int               `json:"comm_failures"`
+	LastError    string            `json:"last_error"`
+	SuccessTotal int64             `json:"success_total"`
+	FailureTotal int64             `json:"failure_total"`
 }
 
 // Manager 负责所有 UPS 的并发采集与状态机。
@@ -464,6 +465,7 @@ func snapshotOf(st *state) Snapshot {
 		Hostname: st.reading.Hostname, Model: st.reading.Model, SerialNo: st.reading.SerialNo, Firmware: st.reading.Firmware,
 		LineV: st.reading.LineV, LoadPct: st.reading.LoadPct, BCharge: st.reading.BCharge,
 		TimeLeft: st.reading.TimeLeft, BattV: st.reading.BattV, ITemp: st.reading.ITemp,
+		Raw:         st.reading.Raw,
 		LastSuccess: st.lastSuccess, CommFailures: st.commFailures, LastError: st.lastError,
 		SuccessTotal: st.successTotal, FailureTotal: st.failureTotal,
 	}

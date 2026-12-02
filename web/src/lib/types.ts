@@ -29,6 +29,7 @@ export interface Ups {
   timeleft: number | null;
   battv: number | null;
   itemp: number | null;
+  raw: Record<string, string> | null;
   comm_failures: number;
   last_error?: string;
   updated_at: number;

@@ -23,11 +23,16 @@ type Reading struct {
 	SerialNo  string
 	Firmware  string
 	Hostname  string
+	Raw       map[string]string
 }
 
 // ParseFields 将 apcaccess 文本键值对转换为结构化读数。
 func ParseFields(fields map[string]string) Reading {
-	get := func(key string) string { return strings.TrimSpace(fields[key]) }
+	raw := make(map[string]string, len(fields))
+	for k, v := range fields {
+		raw[strings.ToUpper(strings.TrimSpace(k))] = strings.TrimSpace(v)
+	}
+	get := func(key string) string { return raw[key] }
 	r := Reading{
 		StatusRaw: get("STATUS"),
 		LineV:     parseFloatPtr(get("LINEV")),
@@ -42,6 +47,7 @@ func ParseFields(fields map[string]string) Reading {
 		SerialNo:  get("SERIALNO"),
 		Firmware:  get("FIRMWARE"),
 		Hostname:  get("HOSTNAME"),
+		Raw:       raw,
 	}
 	return r
 }

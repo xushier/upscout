@@ -3,25 +3,20 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  BatteryCharging,
-  BatteryMedium,
-  Clock,
-  Gauge,
   Link2,
   MoreHorizontal,
   Pencil,
   Plus,
   PlugZap,
   RefreshCw,
-  Thermometer,
   Trash2,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { Ups } from "@/lib/types";
-import { minutesShort, num, pct, relativeTime } from "@/lib/format";
+import { relativeTime } from "@/lib/format";
+import { buildMetrics, useMetricSelection } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +55,36 @@ function Metric({
         {value}
         {unit ? <span className="ml-0.5 text-[10px] font-normal text-muted-foreground">{unit}</span> : null}
       </div>
+    </div>
+  );
+}
+
+function UpsMetrics({ ups }: { ups: Ups }) {
+  const { keys } = useMetricSelection(ups.id);
+  const metrics = buildMetrics(ups);
+  const visible = (
+    keys === null ? metrics : metrics.filter((metric) => keys.includes(metric.key))
+  ).slice(0, 6);
+
+  if (visible.length === 0) {
+    return (
+      <div className="flex h-[52px] items-center justify-center rounded-lg bg-muted/40 text-[11px] text-muted-foreground">
+        {metrics.length > 0 ? "已隐藏指标" : "暂无实时指标"}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {visible.map((metric) => (
+        <Metric
+          key={metric.key}
+          icon={metric.icon}
+          label={metric.label}
+          value={metric.value}
+          unit={metric.unit}
+        />
+      ))}
     </div>
   );
 }
@@ -263,14 +288,7 @@ export default function OverviewPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 p-4 pt-1">
-                  <div className="grid grid-cols-3 gap-2">
-                    <Metric icon={Zap} label="电压" value={num(u.linev, 0)} unit="V" />
-                    <Metric icon={Gauge} label="负载" value={pct(u.loadpct)} />
-                    <Metric icon={BatteryCharging} label="电池" value={pct(u.bcharge)} />
-                    <Metric icon={Clock} label="续航" value={minutesShort(u.timeleft)} />
-                    <Metric icon={BatteryMedium} label="电池电压" value={num(u.battv, 1)} unit="V" />
-                    <Metric icon={Thermometer} label="温度" value={num(u.itemp, 1)} unit="℃" />
-                  </div>
+                  <UpsMetrics ups={u} />
                   <MiniChart upsId={u.id} />
                   <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                     <span>更新于 {relativeTime(u.updated_at)}</span>

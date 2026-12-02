@@ -3,23 +3,19 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  BatteryCharging,
-  BatteryMedium,
-  Clock,
-  Gauge,
   Link2,
   Pencil,
   Power,
   SearchX,
-  Thermometer,
+  SlidersHorizontal,
   Trash2,
   Unlink,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { formatDateTime, minutesShort, num, pct, relativeTime, statusMeta } from "@/lib/format";
+import { formatDateTime, relativeTime, statusMeta } from "@/lib/format";
+import { buildMetrics, isBlankValue, useMetricSelection } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +26,7 @@ import { EventItem } from "@/components/event-item";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UpsFormDialog } from "@/components/ups-form-dialog";
+import { MetricsDialog } from "@/components/metrics-dialog";
 
 const RANGES = [
   { key: "1h", label: "1 小时", seconds: 3600 },
@@ -92,6 +89,8 @@ export default function UpsDetailPage() {
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [metricsOpen, setMetricsOpen] = useState(false);
+  const { keys: metricKeys } = useMetricSelection(upsId);
 
   const upsQuery = useQuery({
     queryKey: ["ups"],
@@ -178,6 +177,19 @@ export default function UpsDetailPage() {
           : "bg-muted text-muted-foreground";
   const events = eventsQuery.data?.items ?? [];
   const points = samplesQuery.data?.items ?? [];
+  const metrics = buildMetrics(ups);
+  const visibleMetrics =
+    metricKeys === null ? metrics : metrics.filter((metric) => metricKeys.includes(metric.key));
+  const raw = ups.raw ?? {};
+  const extraInfo = [
+    { label: "驱动", key: "DRIVER", mono: true },
+    { label: "连接线", key: "CABLE", mono: true },
+    { label: "工作模式", key: "UPSMODE", mono: false },
+    { label: "管理软件", key: "VERSION", mono: true },
+    { label: "共享模式", key: "SHARE", mono: false },
+    { label: "启动时间", key: "STARTTIME", mono: false },
+    { label: "电池更换", key: "BATTDATE", mono: false },
+  ].filter((item) => !isBlankValue(raw[item.key]));
 
   return (
     <div className="space-y-5">
@@ -242,13 +254,40 @@ export default function UpsDetailPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <MetricTile icon={Zap} label="输入电压" value={num(ups.linev, 1)} unit="V" />
-        <MetricTile icon={Gauge} label="负载" value={pct(ups.loadpct)} />
-        <MetricTile icon={BatteryCharging} label="电池容量" value={pct(ups.bcharge)} />
-        <MetricTile icon={Clock} label="剩余时间" value={minutesShort(ups.timeleft)} />
-        <MetricTile icon={BatteryMedium} label="电池电压" value={num(ups.battv, 1)} unit="V" />
-        <MetricTile icon={Thermometer} label="温度" value={num(ups.itemp, 1)} unit="℃" />
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">实时指标</h2>
+            <p className="text-[11px] text-muted-foreground">
+              {metrics.length > 0
+                ? `共 ${metrics.length} 项可用字段，当前显示 ${visibleMetrics.length} 项`
+                : "等待首次成功采集后展示 UPS 上报的字段"}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setMetricsOpen(true)}>
+            <SlidersHorizontal />
+            管理指标
+          </Button>
+        </div>
+        {visibleMetrics.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {visibleMetrics.map((metric) => (
+              <MetricTile
+                key={metric.key}
+                icon={metric.icon}
+                label={metric.label}
+                value={metric.value}
+                unit={metric.unit}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed bg-card px-4 py-8 text-center text-xs text-muted-foreground">
+            {metrics.length > 0
+              ? "当前已隐藏全部指标，可通过「管理指标」选择要显示的字段。"
+              : "暂无实时指标，请等待首次成功采集。"}
+          </div>
+        )}
       </div>
 
       <div className="space-y-3">
@@ -296,6 +335,14 @@ export default function UpsDetailPage() {
             <InfoRow label="节点角色" value={ups.role === "master" ? "主节点" : "从节点"} />
             <InfoRow label="主节点地址" value={ups.master_host || "—"} mono />
             <InfoRow label="最近更新" value={relativeTime(ups.updated_at)} />
+            {extraInfo.map((item) => (
+              <InfoRow
+                key={item.key}
+                label={item.label}
+                value={raw[item.key].trim()}
+                mono={item.mono}
+              />
+            ))}
           </CardContent>
         </Card>
 
@@ -400,6 +447,13 @@ export default function UpsDetailPage() {
       </Card>
 
       <UpsFormDialog open={editOpen} onOpenChange={setEditOpen} ups={ups} />
+
+      <MetricsDialog
+        open={metricsOpen}
+        onOpenChange={setMetricsOpen}
+        upsId={upsId}
+        metrics={metrics}
+      />
 
       <ConfirmDialog
         open={deleteOpen}
