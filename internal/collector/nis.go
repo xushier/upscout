@@ -47,6 +47,9 @@ func FetchNIS(ctx context.Context, host string, port int, timeout time.Duration)
 			if len(fields) > 0 {
 				break
 			}
+			if strings.Contains(strings.ToLower(err.Error()), "connection reset") {
+				return nil, fmt.Errorf("读取响应失败: %w（远端 apcupsd 主动断开连接，请确认 NETSERVER 已开启、NISIP 监听 0.0.0.0，并检查防火墙或 hosts.allow/hosts.deny 是否放行 3551 端口）", err)
+			}
 			return nil, fmt.Errorf("读取响应失败: %w", err)
 		}
 		if read > maxResponseBytes {
