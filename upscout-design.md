@@ -254,8 +254,8 @@ CREATE TABLE admin_user (
 
 ### 6.1 NIS 采集
 
-- 建立 TCP 连接，发送 `status\n`，读取响应直到 `END APC` 行或连接关闭；
-- 响应为 apcaccess 兼容文本，逐行按第一个 `:` 拆分为 `KEY / VALUE`，key 去空格、value 去空白；
+- 建立 TCP 连接，按 NIS 帧协议发送 `status`：2 字节大端长度 + 命令内容；
+- 逐帧读取响应（2 字节大端长度 + 消息内容），长度为 `0` 表示结束；帧内容按第一个 `:` 拆分为 `KEY / VALUE`，key 去空格、value 去空白；
 - 超时默认 3 秒；解析失败视为一次采集失败。
 
 ### 6.2 解析字段

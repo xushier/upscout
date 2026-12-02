@@ -100,13 +100,13 @@ NISIP 0.0.0.0
 
 - `connect: connection refused`：远端未监听 3551，确认已设置 `NETSERVER on` 并重启 apcupsd。
 - `read: connection reset by peer`：端口可连接，但被远端主动断开。请确认 `NISIP 0.0.0.0`、apcupsd 已重启，并检查防火墙、TCP Wrappers（`/etc/hosts.allow`、`/etc/hosts.deny`）或安全软件是否放行 UPSCout 所在主机。
-- 在部署 UPSCout 的宿主机上验证：
+- 在已安装 apcupsd 客户端的机器上验证 NIS 是否可用：
 
   ```bash
-  printf 'status\n' | nc -w 3 <apcupsd-ip> 3551
+  apcaccess -h <apcupsd-ip>
   ```
 
-  正常应返回以 `END APC` 结尾的文本。若该命令同样失败，则问题在 apcupsd 或网络侧；采集由容器主动外连，切换 bridge/host 网络通常不影响结果。
+  正常会输出 UPS 状态。NIS 使用长度前缀的二进制帧协议，不能用 `echo status | nc` 测试。若 `apcaccess` 同样失败，则问题在 apcupsd 或网络侧；采集由容器主动外连，切换 bridge/host 网络通常不影响结果。
 
 ### 主从关系
 

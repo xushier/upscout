@@ -2,6 +2,8 @@ package collector
 
 import (
 	"context"
+	"encoding/binary"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -104,9 +106,30 @@ func TestFetchNIS(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		buf := make([]byte, 32)
-		_, _ = conn.Read(buf)
-		_, _ = conn.Write([]byte("APC      : 001,036,0843\nSTATUS   : ONLINE\nLINEV    : 231.0 Volts\nEND APC\n"))
+		// NIS 请求帧：2 字节大端长度 + "status"
+		req := make([]byte, 8)
+		if _, err := io.ReadFull(conn, req); err != nil {
+			return
+		}
+		if binary.BigEndian.Uint16(req[:2]) != 6 || string(req[2:]) != "status" {
+			return
+		}
+		lines := []string{
+			"APC      : 001,036,0843",
+			"STATUS   : ONLINE",
+			"LINEV    : 231.0 Volts",
+			"END APC  : 2026-12-02 18:00:00 +0800",
+		}
+		var resp []byte
+		for _, line := range lines {
+			frame := make([]byte, 2+len(line))
+			binary.BigEndian.PutUint16(frame, uint16(len(line)))
+			copy(frame[2:], line)
+			resp = append(resp, frame...)
+		}
+		// 0 长度帧表示响应结束
+		resp = append(resp, 0, 0)
+		_, _ = conn.Write(resp)
 	}()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fields, err := FetchNIS(context.Background(), "127.0.0.1", port, 2*time.Second)
@@ -115,6 +138,9 @@ func TestFetchNIS(t *testing.T) {
 	}
 	if strings.TrimSpace(fields["STATUS"]) != "ONLINE" {
 		t.Fatalf("STATUS = %q", fields["STATUS"])
+	}
+	if fields["LINEV"] != "231.0 Volts" {
+		t.Fatalf("LINEV = %q", fields["LINEV"])
 	}
 }
 
