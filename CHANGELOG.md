@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，版本号遵循语义化版本。
 
+## [v1.0.1] - 2026-12-02
+
+### 修复
+- 按 apcupsd NIS 二进制帧协议采集状态，修复真实 apcupsd 返回 `connection reset by peer` 的问题
+- 修复弹窗入场时先出现在左上角再跳回中心的问题
+- 更正 README 中 NIS 连通性测试说明与设计文档的协议描述
+
 ## [v1.0.0] - 2026-12-02
 
 ### 新增
