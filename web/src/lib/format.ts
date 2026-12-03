@@ -37,6 +37,14 @@ export function relativeTime(unix?: number | null): string {
   return formatDate(unix);
 }
 
+export function formatVersion(version?: string | null): string {
+  const text = (version ?? "").trim();
+  if (!text) return "—";
+  const clean = text.replace(/^v(?=\d)/i, "");
+  if (clean === "dev" || clean === "unknown") return clean;
+  return `v${clean}`;
+}
+
 export function num(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   return v.toFixed(digits);

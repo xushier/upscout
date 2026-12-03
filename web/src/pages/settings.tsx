@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { copyToClipboard } from "@/lib/clipboard";
 import { themeColors, useTheme, type ThemeColor, type ThemeMode } from "@/lib/theme";
 import type { ApiToken, Settings } from "@/lib/types";
 import { formatDateTime, relativeTime } from "@/lib/format";
@@ -113,10 +114,9 @@ const MODE_OPTIONS: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
 ];
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
+  if (await copyToClipboard(text)) {
     toast.success("已复制到剪贴板");
-  } catch {
+  } else {
     toast.error("复制失败，请手动选择复制");
   }
 }

@@ -49,7 +49,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	migrations := []string{migrationV1}
+	migrations := []string{migrationV1, migrationV2}
 	for i := version; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {
@@ -174,4 +174,31 @@ INSERT OR IGNORE INTO setting(key, value) VALUES
     ('alert.runtime_low', '5'),
     ('retain.sample_days', '7'),
     ('retain.agg_days', '365');
+`
+
+// migrationV2 增加采集协议与 NUT UPS 名称；同一 NUT 服务器可挂多台 UPS。
+const migrationV2 = `
+CREATE TABLE ups_v2 (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT    NOT NULL,
+    host         TEXT    NOT NULL,
+    port         INTEGER NOT NULL DEFAULT 3551,
+    protocol     TEXT    NOT NULL DEFAULT 'apcupsd',
+    nut_name     TEXT    NOT NULL DEFAULT 'ups',
+    role         TEXT    NOT NULL DEFAULT 'master',
+    master_host  TEXT,
+    parent_id    INTEGER,
+    link_state   TEXT,
+    last_serial  TEXT,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    UNIQUE(host, port, protocol, nut_name)
+);
+
+INSERT INTO ups_v2(id, name, host, port, protocol, nut_name, role, master_host, parent_id, link_state, last_serial, enabled, created_at, updated_at)
+    SELECT id, name, host, port, 'apcupsd', 'ups', role, master_host, parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups;
+
+DROP TABLE ups;
+ALTER TABLE ups_v2 RENAME TO ups;
 `

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowLeftRight,
   Battery,
   BatteryCharging,
   BatteryMedium,
+  Bell,
   CircleDot,
   Clock,
+  Cpu,
+  Factory,
   Gauge,
   PlugZap,
   Power,
@@ -58,6 +62,7 @@ const META_KEYS = new Set([
   "SERIALNO",
   "FIRMWARE",
   "BATTDATE",
+  "MFG",
 ]);
 
 const METRIC_DEFS: Record<string, MetricDef> = {
@@ -94,6 +99,18 @@ const METRIC_DEFS: Record<string, MetricDef> = {
   LASTSTEST: { label: "最近自检", icon: ShieldCheck, kind: "text", order: 84 },
   LASTXFER: { label: "最近切换原因", icon: Repeat, kind: "text", order: 86 },
   SENSE: { label: "灵敏度", icon: SlidersHorizontal, kind: "text", order: 88 },
+  MFG: { label: "厂商", icon: Factory, kind: "text", order: 90 },
+  "BATTERY.TYPE": { label: "电池类型", icon: Battery, kind: "text", order: 92 },
+  "OUTPUT.FREQUENCY": { label: "输出频率", icon: Activity, kind: "number", unit: "Hz", digits: 1, order: 34 },
+  "UPS.POWER": { label: "视在功率", icon: Power, kind: "number", unit: "VA", digits: 0, order: 36 },
+  "UPS.REALPOWER": { label: "实际功率", icon: Power, kind: "number", unit: "W", digits: 0, order: 38 },
+  "UPS.BEEPER.STATUS": { label: "蜂鸣器", icon: Bell, kind: "text", order: 94 },
+  "UPS.FIRMWARE.AUX": { label: "固件扩展", icon: Cpu, kind: "text", order: 96 },
+  "UPS.ALARM": { label: "告警信息", icon: AlertTriangle, kind: "text", order: 98 },
+  "UPS.LOAD.HIGH": { label: "高负载阈值", icon: Gauge, kind: "percent", order: 100 },
+  "INPUT.SENSITIVITY": { label: "灵敏度", icon: SlidersHorizontal, kind: "text", order: 102 },
+  "UPS.DELAY.REBOOT": { label: "重启延迟", icon: Timer, kind: "seconds", order: 104 },
+  "BATTERY.CHARGE.WARNING": { label: "电池告警阈值", icon: BatteryCharging, kind: "percent", order: 106 },
 };
 
 const NUMBER_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)/;
@@ -152,15 +169,16 @@ export function buildMetrics(ups: Ups): UpsMetric[] {
   const raw = ups.raw ?? {};
   const metrics: UpsMetric[] = [];
   for (const [rawKey, rawValue] of Object.entries(raw)) {
-    const key = rawKey.trim().toUpperCase();
-    if (!key || META_KEYS.has(key)) continue;
+    const displayKey = rawKey.trim();
+    const key = displayKey.toUpperCase();
+    if (!key || META_KEYS.has(key) || key.startsWith("DRIVER.") || key === "DEVICE.TYPE") continue;
     const text = (rawValue ?? "").trim();
     if (isBlankValue(text)) continue;
     const def = METRIC_DEFS[key];
     const formatted = formatMetric(def, text);
     metrics.push({
       key,
-      label: def?.label ?? key,
+      label: def?.label ?? displayKey,
       icon: def?.icon ?? Activity,
       ...formatted,
     });

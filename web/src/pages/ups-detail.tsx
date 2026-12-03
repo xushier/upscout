@@ -182,6 +182,7 @@ export default function UpsDetailPage() {
     metricKeys === null ? metrics : metrics.filter((metric) => metricKeys.includes(metric.key));
   const raw = ups.raw ?? {};
   const extraInfo = [
+    { label: "厂商", key: "MFG", mono: false },
     { label: "驱动", key: "DRIVER", mono: true },
     { label: "连接线", key: "CABLE", mono: true },
     { label: "工作模式", key: "UPSMODE", mono: false },
@@ -332,6 +333,10 @@ export default function UpsDetailPage() {
             <InfoRow label="固件版本" value={ups.firmware || "—"} mono />
             <InfoRow label="主机名" value={ups.hostname || "—"} />
             <InfoRow label="采集地址" value={`${ups.host}:${ups.port}`} mono />
+            <InfoRow label="采集协议" value={ups.protocol === "nut" ? "NUT upsd" : "apcupsd NIS"} />
+            {ups.protocol === "nut" ? (
+              <InfoRow label="NUT UPS 名称" value={ups.nut_name || "ups"} mono />
+            ) : null}
             <InfoRow label="节点角色" value={ups.role === "master" ? "主节点" : "从节点"} />
             <InfoRow label="主节点地址" value={ups.master_host || "—"} mono />
             <InfoRow label="最近更新" value={relativeTime(ups.updated_at)} />

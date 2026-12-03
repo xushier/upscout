@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, Copy, ExternalLink, Github, RefreshCw, Server, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
+import { copyToClipboard } from "@/lib/clipboard";
+import { formatVersion } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,10 +20,9 @@ const sectionStyles: Record<string, string> = {
 };
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
+  if (await copyToClipboard(text)) {
     toast.success("已复制到剪贴板");
-  } catch {
+  } else {
     toast.error("复制失败，请手动选择复制");
   }
 }
@@ -69,13 +70,13 @@ export default function AboutPage() {
       <Card>
         <CardContent className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <Logo subtitle={false} className="scale-125 origin-left" />
+            <Logo subtitle={false} />
             <div className="hidden h-10 w-px bg-border sm:block" />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold tracking-tight">UPS 哨兵</h1>
                 <Badge variant="outline" className="font-mono text-[10px]">
-                  v{meta.version}
+                  {formatVersion(meta.version)}
                 </Badge>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -102,7 +103,7 @@ export default function AboutPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2 p-4 pt-2">
-            <Info label="版本" value={meta.version} mono />
+            <Info label="版本" value={formatVersion(meta.version)} mono />
             <Info label="提交" value={meta.commit} mono />
             <Info label="构建时间" value={meta.build_date} mono />
             <Info label="作者" value={meta.author} />
@@ -165,7 +166,7 @@ export default function AboutPage() {
                 <div key={`${release.version}-${release.date}`} className="relative pb-6 last:pb-0">
                   <span className="absolute -left-[25px] top-1.5 size-2.5 rounded-full border-2 border-background bg-primary" />
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold">v{release.version}</span>
+                    <span className="text-sm font-semibold">{formatVersion(release.version)}</span>
                     {release.date ? (
                       <span className="text-[11px] tabular-nums text-muted-foreground">{release.date}</span>
                     ) : null}

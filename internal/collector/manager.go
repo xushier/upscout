@@ -205,7 +205,13 @@ func (m *Manager) collectOnce(ctx context.Context, u store.UPS) {
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, rs.timeout)
 	defer cancel()
-	fields, err := FetchNIS(fetchCtx, u.Host, u.Port, rs.timeout)
+	var fields map[string]string
+	var err error
+	if u.Protocol == store.ProtocolNUT {
+		fields, err = FetchNUT(fetchCtx, u.Host, u.Port, u.NutName, rs.timeout)
+	} else {
+		fields, err = FetchNIS(fetchCtx, u.Host, u.Port, rs.timeout)
+	}
 	if err != nil {
 		m.handleFailure(u, err)
 		return

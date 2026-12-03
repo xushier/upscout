@@ -1,6 +1,6 @@
 # UPScout（UPS 哨兵）
 
-自托管的 UPS 监控面板：通过 apcupsd 的 NIS 协议（TCP 3551）只读采集多台 UPS 状态，提供实时面板、历史曲线、事件中心与多通道通知。无 agent、无 root、无宿主机依赖，单容器即可运行。
+自托管的 UPS 监控面板：通过 apcupsd NIS 协议（TCP 3551）或 NUT upsd 协议（TCP 3493）只读采集多台 UPS 状态，提供实时面板、历史曲线、事件中心与多通道通知。无 agent、无 root、无宿主机依赖，单容器即可运行。
 
 - **多节点采集**：同时监控多台 master / slave，按 10 秒间隔并发采集
 - **实时面板**：状态、输入电压、负载、电池容量、剩余时间、电池电压、温度、型号与序列号
@@ -95,6 +95,8 @@ NISIP 0.0.0.0
 ```
 
 在「总览 → 添加 UPS」中填写 apcupsd 所在机器的 IP / 域名与端口（默认 `3551`）。程序只会发送 `status` 命令并读取状态，不会修改任何配置。
+
+如果设备由 NUT（Network UPS Tools）管理，在添加 UPS 时把服务类型切换为「NUT upsd」，填写 upsd 地址、端口（默认 `3493`）以及 `upsc -l` 列出的 UPS 名称（默认 `ups`）。同一 NUT 服务器可以添加多台 UPS；upsd 需要允许该主机执行只读的 `LIST` 命令（默认允许，若配置了 ACL 需放行）。
 
 #### 连接失败排查
 
@@ -212,7 +214,7 @@ cd web && npm run build
 cmd/upscout/          程序入口
 internal/api/         REST API、认证中间件、Prometheus 指标、静态资源
 internal/auth/        Session、API Token、密码与登录限流
-internal/collector/   NIS 采集、字段解析、状态机、主从推断、历史聚合
+internal/collector/   NIS / NUT 采集、字段解析、状态机、主从推断、历史聚合
 internal/notifier/    通知渠道适配器、冷却去重、测试发送
 internal/store/       SQLite 迁移、采样、事件、设置、渠道
 internal/version/     CHANGELOG 解析与版本信息
@@ -233,7 +235,7 @@ git push origin v1.0.0
 
 ## 安全与限制
 
-- apcupsd NIS 为明文协议，仅建议在可信内网使用；跨网段请走 VPN 或反向代理隧道。
+- apcupsd NIS 与 NUT 网络协议默认均为明文，仅建议在可信内网使用；跨网段请走 VPN 或反向代理隧道。
 - 通知渠道密钥在数据库中未加密存储，请妥善保护宿主机数据目录。
 - 登录失败按 IP 限流（1 分钟 5 次，锁定 5 分钟）；写接口校验 `Origin`。
 - 容器以非 root 运行，无法修改 apcupsd 配置，也不读取宿主机文件。

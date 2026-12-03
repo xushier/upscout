@@ -25,6 +25,8 @@ type upsView struct {
 	Name         string            `json:"name"`
 	Host         string            `json:"host"`
 	Port         int               `json:"port"`
+	Protocol     string            `json:"protocol"`
+	NutName      string            `json:"nut_name"`
 	Role         string            `json:"role"`
 	MasterHost   string            `json:"master_host"`
 	Enabled      bool              `json:"enabled"`
@@ -64,7 +66,7 @@ func (s *Server) buildUpsViews() ([]upsView, error) {
 			sn.Status = "UNKNOWN"
 		}
 		v := upsView{
-			ID: u.ID, Name: u.Name, Host: u.Host, Port: u.Port, Role: u.Role,
+			ID: u.ID, Name: u.Name, Host: u.Host, Port: u.Port, Protocol: u.Protocol, NutName: u.NutName, Role: u.Role,
 			MasterHost: u.MasterHost, Enabled: u.Enabled,
 			Status: sn.Status, Online: sn.Online,
 			Hostname: sn.Hostname, Model: sn.Model, SerialNo: sn.SerialNo, Firmware: sn.Firmware,
@@ -142,6 +144,8 @@ type upsRequest struct {
 	Name       string `json:"name"`
 	Host       string `json:"host"`
 	Port       int    `json:"port"`
+	Protocol   string `json:"protocol"`
+	NutName    string `json:"nut_name"`
 	Role       string `json:"role"`
 	MasterHost string `json:"master_host"`
 	Enabled    *bool  `json:"enabled"`
@@ -151,14 +155,36 @@ func normalizeUpsRequest(req *upsRequest) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Host = strings.TrimSpace(req.Host)
 	req.MasterHost = strings.TrimSpace(req.MasterHost)
+	req.Protocol = strings.ToLower(strings.TrimSpace(req.Protocol))
+	req.NutName = strings.TrimSpace(req.NutName)
 	if req.Name == "" {
 		return fmt.Errorf("名称不能为空")
 	}
 	if req.Host == "" || strings.ContainsAny(req.Host, " /\\") {
 		return fmt.Errorf("host 只填 IP 或域名")
 	}
+	if req.Protocol == "" {
+		req.Protocol = store.ProtocolApcupsd
+	}
+	if req.Protocol != store.ProtocolApcupsd && req.Protocol != store.ProtocolNUT {
+		return fmt.Errorf("服务类型仅支持 apcupsd 或 nut")
+	}
+	if req.Protocol == store.ProtocolNUT {
+		if req.NutName == "" {
+			req.NutName = "ups"
+		}
+		if strings.ContainsAny(req.NutName, " \t\"'") {
+			return fmt.Errorf("NUT UPS 名称不能包含空格或引号")
+		}
+	} else {
+		req.NutName = "ups"
+	}
 	if req.Port == 0 {
-		req.Port = 3551
+		if req.Protocol == store.ProtocolNUT {
+			req.Port = 3493
+		} else {
+			req.Port = 3551
+		}
 	}
 	if req.Port < 1 || req.Port > 65535 {
 		return fmt.Errorf("端口需在 1-65535 之间")
@@ -192,7 +218,7 @@ func (s *Server) handleCreateUps(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	u := &store.UPS{Name: req.Name, Host: req.Host, Port: req.Port, Role: req.Role, MasterHost: req.MasterHost, Enabled: enabled}
+	u := &store.UPS{Name: req.Name, Host: req.Host, Port: req.Port, Protocol: req.Protocol, NutName: req.NutName, Role: req.Role, MasterHost: req.MasterHost, Enabled: enabled}
 	if err := s.store.CreateUps(u); err != nil {
 		if mapStoreError(w, err) {
 			return
@@ -235,6 +261,7 @@ func (s *Server) handleUpdateUps(w http.ResponseWriter, r *http.Request) {
 	}
 	u := *old
 	u.Name, u.Host, u.Port, u.Role, u.MasterHost = req.Name, req.Host, req.Port, req.Role, req.MasterHost
+	u.Protocol, u.NutName = req.Protocol, req.NutName
 	if req.Enabled != nil {
 		u.Enabled = *req.Enabled
 	}
@@ -245,7 +272,7 @@ func (s *Server) handleUpdateUps(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "保存 UPS 失败")
 		return
 	}
-	hostChanged := old.Host != u.Host || old.Port != u.Port
+	hostChanged := old.Host != u.Host || old.Port != u.Port || old.Protocol != u.Protocol || old.NutName != u.NutName
 	masterChanged := old.MasterHost != u.MasterHost || old.Role != u.Role
 	if hostChanged {
 		_ = s.store.SetLastSerial(u.ID, "")

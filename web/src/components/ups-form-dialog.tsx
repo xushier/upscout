@@ -29,6 +29,8 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
   const [port, setPort] = useState("3551");
+  const [protocol, setProtocol] = useState<"apcupsd" | "nut">("apcupsd");
+  const [nutName, setNutName] = useState("ups");
   const [role, setRole] = useState<"master" | "slave">("master");
   const [masterHost, setMasterHost] = useState("");
   const [enabled, setEnabled] = useState(true);
@@ -38,12 +40,22 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
     if (!open) return;
     setName(ups?.name ?? "");
     setHost(ups?.host ?? "");
-    setPort(String(ups?.port ?? 3551));
+    setPort(String(ups?.port ?? (ups?.protocol === "nut" ? 3493 : 3551)));
+    setProtocol(ups?.protocol === "nut" ? "nut" : "apcupsd");
+    setNutName(ups?.nut_name || "ups");
     setRole(ups?.role ?? "master");
     setMasterHost(ups?.master_host ?? "");
     setEnabled(ups?.enabled ?? true);
     setError("");
   }, [open, ups]);
+
+  function handleProtocolChange(value: string) {
+    const next = value === "nut" ? "nut" : "apcupsd";
+    setProtocol(next);
+    if (port === "" || port === "3551" || port === "3493") {
+      setPort(next === "nut" ? "3493" : "3551");
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: (body: UpsInput) => (ups ? api.updateUps(ups.id, body) : api.createUps(body)),
@@ -64,11 +76,14 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
     if (!name.trim()) return setError("请填写名称");
     if (!host.trim()) return setError("请填写主机地址");
     if (!/^\d+$/.test(port) || portNum < 1 || portNum > 65535) return setError("端口需在 1-65535 之间");
+    if (protocol === "nut" && /[\s"']/.test(nutName.trim())) return setError("NUT UPS 名称不能包含空格或引号");
     if (role === "slave" && !masterHost.trim()) return setError("从节点需要填写主节点地址");
     mutation.mutate({
       name: name.trim(),
       host: host.trim(),
       port: portNum,
+      protocol,
+      nut_name: protocol === "nut" ? nutName.trim() || "ups" : "ups",
       role,
       master_host: role === "slave" ? masterHost.trim() : "",
       enabled,
@@ -80,7 +95,11 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{ups ? "编辑 UPS" : "添加 UPS"}</DialogTitle>
-          <DialogDescription>填写 apcupsd 所在机器的 NIS 地址（默认端口 3551）</DialogDescription>
+          <DialogDescription>
+            {protocol === "nut"
+              ? "填写 NUT upsd 地址与 UPS 名称（默认端口 3493）"
+              : "填写 apcupsd 所在机器的 NIS 地址（默认端口 3551）"}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -114,6 +133,34 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
             </div>
           </div>
 
+          <div className="space-y-1.5">
+            <Label>服务类型</Label>
+            <Select value={protocol} onValueChange={handleProtocolChange}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="apcupsd">apcupsd（NIS，默认端口 3551）</SelectItem>
+                <SelectItem value="nut">NUT upsd（默认端口 3493）</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {protocol === "nut" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="ups-nut-name">NUT UPS 名称</Label>
+              <Input
+                id="ups-nut-name"
+                placeholder="ups"
+                value={nutName}
+                onChange={(e) => setNutName(e.target.value)}
+              />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                即 upsc -l 列出的 UPS 名称，同一 NUT 服务器可添加多台 UPS
+              </p>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>节点角色</Label>
@@ -122,8 +169,8 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="master">主节点（USB 连接 UPS）</SelectItem>
-                  <SelectItem value="slave">从节点（NIS 网络读取）</SelectItem>
+                  <SelectItem value="master">主节点（本机连接 UPS）</SelectItem>
+                  <SelectItem value="slave">从节点（网络读取主节点）</SelectItem>
                 </SelectContent>
               </Select>
             </div>

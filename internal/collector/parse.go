@@ -26,13 +26,20 @@ type Reading struct {
 	Raw       map[string]string
 }
 
-// ParseFields 将 apcaccess 文本键值对转换为结构化读数。
+// ParseFields 将采集到的键值对转换为结构化读数（兼容 apcupsd 与 NUT）。
 func ParseFields(fields map[string]string) Reading {
 	raw := make(map[string]string, len(fields))
+	lookup := make(map[string]string, len(fields))
 	for k, v := range fields {
-		raw[strings.ToUpper(strings.TrimSpace(k))] = strings.TrimSpace(v)
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		value := strings.TrimSpace(v)
+		raw[key] = value
+		lookup[strings.ToUpper(key)] = value
 	}
-	get := func(key string) string { return raw[key] }
+	get := func(key string) string { return lookup[key] }
 	r := Reading{
 		StatusRaw: get("STATUS"),
 		LineV:     parseFloatPtr(get("LINEV")),

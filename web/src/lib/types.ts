@@ -14,6 +14,8 @@ export interface Ups {
   name: string;
   host: string;
   port: number;
+  protocol: "apcupsd" | "nut";
+  nut_name: string;
   role: "master" | "slave";
   master_host: string;
   enabled: boolean;

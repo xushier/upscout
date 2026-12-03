@@ -44,6 +44,32 @@ func TestDefaultsAndUps(t *testing.T) {
 	}
 }
 
+func TestUpsProtocolAndNutNames(t *testing.T) {
+	st := openTestStore(t)
+	u1 := &UPS{Name: "nut1", Host: "10.0.0.9", Port: 3493, Protocol: ProtocolNUT, NutName: "ups1", Role: "master", Enabled: true}
+	if err := st.CreateUps(u1); err != nil {
+		t.Fatal(err)
+	}
+	if u1.Protocol != ProtocolNUT || u1.NutName != "ups1" {
+		t.Fatalf("协议字段未保存: %+v", u1)
+	}
+	u2 := &UPS{Name: "nut2", Host: "10.0.0.9", Port: 3493, Protocol: ProtocolNUT, NutName: "ups2", Role: "master", Enabled: true}
+	if err := st.CreateUps(u2); err != nil {
+		t.Fatalf("同一 NUT 服务器不同 UPS 名称应允许: %v", err)
+	}
+	dup := &UPS{Name: "dup", Host: "10.0.0.9", Port: 3493, Protocol: ProtocolNUT, NutName: "ups1", Role: "master", Enabled: true}
+	if err := st.CreateUps(dup); err != ErrConflict {
+		t.Fatalf("重复 NUT 端点应返回冲突, got %v", err)
+	}
+	got, err := st.GetUps(u1.ID)
+	if err != nil || got.Protocol != ProtocolNUT || got.NutName != "ups1" {
+		t.Fatalf("GetUps = %+v, %v", got, err)
+	}
+	if err := st.UpdateUps(&UPS{ID: u2.ID, Name: "nut2", Host: "10.0.0.9", Port: 3493, Protocol: ProtocolNUT, NutName: "ups1", Role: "master", Enabled: true}); err != ErrConflict {
+		t.Fatalf("更新为重复 NUT 端点应冲突, got %v", err)
+	}
+}
+
 func TestSamplesAndAggregate(t *testing.T) {
 	st := openTestStore(t)
 	u := &UPS{Name: "pve", Host: "10.0.0.2", Port: 3551, Role: "master", Enabled: true}

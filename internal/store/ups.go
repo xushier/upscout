@@ -12,12 +12,21 @@ var (
 	ErrConflict = errors.New("记录已存在")
 )
 
+const (
+	// ProtocolApcupsd 使用 apcupsd NIS 协议采集。
+	ProtocolApcupsd = "apcupsd"
+	// ProtocolNUT 使用 NUT upsd 协议采集。
+	ProtocolNUT = "nut"
+)
+
 // UPS 表示一个采集端点。
 type UPS struct {
 	ID         int64
 	Name       string
 	Host       string
 	Port       int
+	Protocol   string
+	NutName    string
 	Role       string
 	MasterHost string
 	ParentID   sql.NullInt64
@@ -78,7 +87,7 @@ type APIToken struct {
 func nowUnix() int64 { return time.Now().Unix() }
 
 func (s *Store) ListUps() ([]UPS, error) {
-	rows, err := s.db.Query(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +96,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 	for rows.Next() {
 		var u UPS
 		var enabled int
-		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			return nil, err
 		}
 		u.Enabled = enabled == 1
@@ -97,7 +106,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 }
 
 func (s *Store) GetUps(id int64) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
 	return scanUps(row)
 }
 
@@ -108,7 +117,7 @@ type rowScanner interface {
 func scanUps(row rowScanner) (*UPS, error) {
 	var u UPS
 	var enabled int
-	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -119,9 +128,9 @@ func scanUps(row rowScanner) (*UPS, error) {
 	return &u, nil
 }
 
-func (s *Store) upsExists(host string, port int, excludeID int64) (bool, error) {
+func (s *Store) upsExists(host string, port int, protocol, nutName string, excludeID int64) (bool, error) {
 	var id int64
-	err := s.db.QueryRow(`SELECT id FROM ups WHERE host = ? AND port = ? AND id <> ? LIMIT 1`, host, port, excludeID).Scan(&id)
+	err := s.db.QueryRow(`SELECT id FROM ups WHERE host = ? AND port = ? AND protocol = ? AND nut_name = ? AND id <> ? LIMIT 1`, host, port, protocol, nutName, excludeID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -131,8 +140,20 @@ func (s *Store) upsExists(host string, port int, excludeID int64) (bool, error) 
 	return true, nil
 }
 
+func normalizeUps(u *UPS) {
+	u.Protocol = strings.ToLower(strings.TrimSpace(u.Protocol))
+	if u.Protocol == "" {
+		u.Protocol = ProtocolApcupsd
+	}
+	u.NutName = strings.TrimSpace(u.NutName)
+	if u.NutName == "" {
+		u.NutName = "ups"
+	}
+}
+
 func (s *Store) CreateUps(u *UPS) error {
-	exists, err := s.upsExists(u.Host, u.Port, 0)
+	normalizeUps(u)
+	exists, err := s.upsExists(u.Host, u.Port, u.Protocol, u.NutName, 0)
 	if err != nil {
 		return err
 	}
@@ -140,8 +161,8 @@ func (s *Store) CreateUps(u *UPS) error {
 		return ErrConflict
 	}
 	now := nowUnix()
-	res, err := s.db.Exec(`INSERT INTO ups(name, host, port, role, master_host, enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)`,
-		u.Name, u.Host, u.Port, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), now, now)
+	res, err := s.db.Exec(`INSERT INTO ups(name, host, port, protocol, nut_name, role, master_host, enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		u.Name, u.Host, u.Port, u.Protocol, u.NutName, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), now, now)
 	if err != nil {
 		return err
 	}
@@ -151,15 +172,16 @@ func (s *Store) CreateUps(u *UPS) error {
 }
 
 func (s *Store) UpdateUps(u *UPS) error {
-	exists, err := s.upsExists(u.Host, u.Port, u.ID)
+	normalizeUps(u)
+	exists, err := s.upsExists(u.Host, u.Port, u.Protocol, u.NutName, u.ID)
 	if err != nil {
 		return err
 	}
 	if exists {
 		return ErrConflict
 	}
-	res, err := s.db.Exec(`UPDATE ups SET name=?, host=?, port=?, role=?, master_host=?, enabled=?, updated_at=? WHERE id=?`,
-		u.Name, u.Host, u.Port, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), nowUnix(), u.ID)
+	res, err := s.db.Exec(`UPDATE ups SET name=?, host=?, port=?, protocol=?, nut_name=?, role=?, master_host=?, enabled=?, updated_at=? WHERE id=?`,
+		u.Name, u.Host, u.Port, u.Protocol, u.NutName, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), nowUnix(), u.ID)
 	if err != nil {
 		return err
 	}
@@ -218,7 +240,7 @@ func (s *Store) SetLastSerial(id int64, serial string) error {
 }
 
 func (s *Store) FindMasterByHost(host string) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at
 		FROM ups WHERE role='master' AND lower(host)=lower(?) ORDER BY id LIMIT 1`, strings.TrimSpace(host))
 	return scanUps(row)
 }
