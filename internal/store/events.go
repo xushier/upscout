@@ -96,3 +96,10 @@ func (s *Store) MarkEventNotified(id int64) error {
 	_, err := s.db.Exec(`UPDATE event SET notified=1 WHERE id=?`, id)
 	return err
 }
+
+// HasEventSince 判断指定 UPS 在 since 之后是否产生过某类事件，用于低频提醒去重。
+func (s *Store) HasEventSince(upsID int64, typ string, since int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(1) FROM event WHERE ups_id=? AND type=? AND created_at>=?`, upsID, typ, since).Scan(&n)
+	return n > 0, err
+}

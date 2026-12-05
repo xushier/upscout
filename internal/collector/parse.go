@@ -23,6 +23,7 @@ type Reading struct {
 	SerialNo  string
 	Firmware  string
 	Hostname  string
+	BattDate  string
 	Raw       map[string]string
 }
 
@@ -54,9 +55,19 @@ func ParseFields(fields map[string]string) Reading {
 		SerialNo:  get("SERIALNO"),
 		Firmware:  get("FIRMWARE"),
 		Hostname:  get("HOSTNAME"),
+		BattDate:  firstNonEmpty(get("BATTDATE"), get("BATTERY.DATE"), get("BATTERY.MFR.DATE")),
 		Raw:       raw,
 	}
 	return r
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // ParseStatus 根据原始状态与阈值规则计算四态状态。

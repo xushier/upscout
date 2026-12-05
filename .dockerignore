@@ -12,4 +12,7 @@ bin
 *.db
 *.db-shm
 *.db-wal
+.env
+.env.*
+*.log
 upscout-design.md

@@ -85,6 +85,11 @@ func (s *Server) Routes() http.Handler {
 
 			r.Get("/events", s.handleListEvents)
 
+			r.Get("/alerts", s.handleListAlerts)
+			r.Post("/alerts", s.handleCreateAlert)
+			r.Put("/alerts/{id}", s.handleUpdateAlert)
+			r.Delete("/alerts/{id}", s.handleDeleteAlert)
+
 			r.Get("/channels", s.handleListChannels)
 			r.Post("/channels", s.handleCreateChannel)
 			r.Put("/channels/{id}", s.handleUpdateChannel)

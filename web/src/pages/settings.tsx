@@ -130,7 +130,7 @@ export default function SettingsPage() {
   const tokensQuery = useQuery({ queryKey: ["tokens"], queryFn: api.tokens });
 
   const [collect, setCollect] = useState({ interval: "", timeout: "", fail: "" });
-  const [alert, setAlert] = useState({ battery: "", runtime: "" });
+  const [alert, setAlert] = useState({ battery: "", runtime: "", age: "" });
   const [retain, setRetain] = useState({ sample: "", agg: "" });
 
   const [account, setAccount] = useState({
@@ -156,6 +156,7 @@ export default function SettingsPage() {
     setAlert({
       battery: String(s["alert.battery_low"]),
       runtime: String(s["alert.runtime_low"]),
+      age: String(s["alert.battery_age_months"]),
     });
     setRetain({
       sample: String(s["retain.sample_days"]),
@@ -249,13 +250,21 @@ export default function SettingsPage() {
   function saveAlert() {
     const battery = Number(alert.battery);
     const runtime = Number(alert.runtime);
+    const age = Number(alert.age);
     if (Number.isNaN(battery) || battery < 0 || battery > 100) {
       return toast.error("低电量阈值需在 0-100% 之间");
     }
     if (Number.isNaN(runtime) || runtime < 0 || runtime > 600) {
       return toast.error("剩余时间阈值需在 0-600 分钟之间");
     }
-    saveMutation.mutate({ "alert.battery_low": battery, "alert.runtime_low": runtime });
+    if (!Number.isInteger(age) || age < 1 || age > 240) {
+      return toast.error("电池提醒月龄需在 1-240 月之间");
+    }
+    saveMutation.mutate({
+      "alert.battery_low": battery,
+      "alert.runtime_low": runtime,
+      "alert.battery_age_months": age,
+    });
   }
 
   function saveRetain() {
@@ -411,7 +420,7 @@ export default function SettingsPage() {
 
       <Section
         title="告警阈值"
-        description="满足任一条件即判定为低电量"
+        description="低电量判定与电池更换提醒，自定义指标规则可在各 UPS 详情页添加"
         footer={
           <Button size="sm" onClick={saveAlert} disabled={saveMutation.isPending}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : null}
@@ -441,6 +450,16 @@ export default function SettingsPage() {
             value={alert.runtime}
             onChange={(v) => setAlert((prev) => ({ ...prev, runtime: v }))}
             hint="剩余续航低于该值触发低电量"
+          />
+          <NumberField
+            id="alert-battery-age"
+            label="电池更换提醒"
+            unit="月"
+            min={1}
+            max={240}
+            value={alert.age}
+            onChange={(v) => setAlert((prev) => ({ ...prev, age: v }))}
+            hint="电池使用超过该月龄时提醒更换，7 天内不重复"
           />
         </div>
       </Section>

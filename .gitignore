@@ -16,6 +16,12 @@ data/
 *.db-shm
 *.db-wal
 
+# 本地配置、日志与隐私文件
+.env
+.env.*
+!.env.example
+*.log
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

@@ -44,7 +44,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			cfg.Theme = v
-		case "collect.interval", "collect.timeout", "collect.fail_threshold", "retain.sample_days", "retain.agg_days":
+		case "collect.interval", "collect.timeout", "collect.fail_threshold", "retain.sample_days", "retain.agg_days", "alert.battery_age_months":
 			var v int
 			if err := json.Unmarshal(raw, &v); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid_config", "数值字段格式错误")
@@ -81,6 +81,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				cfg.AggDays = v
+			case "alert.battery_age_months":
+				if v < 1 || v > 240 {
+					writeError(w, http.StatusBadRequest, "invalid_config", "电池提醒月龄需在 1-240 月之间")
+					return
+				}
+				cfg.BatteryAge = v
 			}
 		case "alert.battery_low", "alert.runtime_low":
 			var v float64

@@ -15,26 +15,29 @@ import (
 )
 
 type runtimeSettings struct {
-	interval      time.Duration
-	timeout       time.Duration
-	failThreshold int
-	batteryLow    float64
-	runtimeLow    float64
+	interval         time.Duration
+	timeout          time.Duration
+	failThreshold    int
+	batteryLow       float64
+	runtimeLow       float64
+	batteryAgeMonths int
 }
 
 type state struct {
-	status       string
-	lastKnown    string
-	serial       string
-	reading      Reading
-	values       store.Sample
-	lastSuccess  int64
-	commFailures int
-	recovery     int
-	lastError    string
-	outageStart  int64
-	successTotal int64
-	failureTotal int64
+	status         string
+	lastKnown      string
+	serial         string
+	reading        Reading
+	values         store.Sample
+	lastSuccess    int64
+	commFailures   int
+	recovery       int
+	lastError      string
+	outageStart    int64
+	successTotal   int64
+	failureTotal   int64
+	batteryChecked int64
+	rules          map[int64]*ruleState
 }
 
 // Snapshot 是 API 展示用的运行时快照。
@@ -51,6 +54,7 @@ type Snapshot struct {
 	TimeLeft     *float64          `json:"timeleft"`
 	BattV        *float64          `json:"battv"`
 	ITemp        *float64          `json:"itemp"`
+	BatteryDate  string            `json:"battery_date"`
 	Raw          map[string]string `json:"raw"`
 	LastSuccess  int64             `json:"last_success"`
 	CommFailures int               `json:"comm_failures"`
@@ -66,6 +70,7 @@ type Manager struct {
 	logger   *slog.Logger
 
 	settings atomic.Pointer[runtimeSettings]
+	rules    atomic.Pointer[map[int64][]store.AlertRule]
 
 	mu      sync.Mutex
 	states  map[int64]*state
@@ -77,7 +82,7 @@ type Manager struct {
 }
 
 func New(st *store.Store, nt *notifier.Notifier, logger *slog.Logger) *Manager {
-	return &Manager{
+	m := &Manager{
 		store:    st,
 		notifier: nt,
 		logger:   logger,
@@ -85,16 +90,20 @@ func New(st *store.Store, nt *notifier.Notifier, logger *slog.Logger) *Manager {
 		ups:      make(map[int64]store.UPS),
 		workers:  make(map[int64]context.CancelFunc),
 	}
+	empty := map[int64][]store.AlertRule{}
+	m.rules.Store(&empty)
+	return m
 }
 
 // ApplySettings 将设置转换为运行时参数（热更新）。
 func (m *Manager) ApplySettings(cfg store.Settings) {
 	rs := &runtimeSettings{
-		interval:      time.Duration(cfg.Interval) * time.Second,
-		timeout:       time.Duration(cfg.Timeout) * time.Second,
-		failThreshold: cfg.FailThreshold,
-		batteryLow:    cfg.BatteryLow,
-		runtimeLow:    cfg.RuntimeLow,
+		interval:         time.Duration(cfg.Interval) * time.Second,
+		timeout:          time.Duration(cfg.Timeout) * time.Second,
+		failThreshold:    cfg.FailThreshold,
+		batteryLow:       cfg.BatteryLow,
+		runtimeLow:       cfg.RuntimeLow,
+		batteryAgeMonths: cfg.BatteryAge,
 	}
 	if rs.interval < time.Second {
 		rs.interval = 10 * time.Second
@@ -104,6 +113,9 @@ func (m *Manager) ApplySettings(cfg store.Settings) {
 	}
 	if rs.failThreshold < 1 {
 		rs.failThreshold = 3
+	}
+	if rs.batteryAgeMonths < 1 {
+		rs.batteryAgeMonths = 36
 	}
 	m.settings.Store(rs)
 }
@@ -116,6 +128,7 @@ func (m *Manager) Start(ctx context.Context) {
 		m.logger.Error("读取采集设置失败", "error", err)
 	}
 	m.ApplySettings(cfg)
+	m.ReloadRules()
 	m.Reload()
 	go m.janitor(ctx)
 	if _, err := m.store.CreateEvent(nil, "system.started", "info", "UPScout 已启动", "", true); err != nil {
@@ -169,6 +182,41 @@ func (m *Manager) Reload() {
 			m.runWorker(item.ctx, item.ups)
 		}(item)
 	}
+}
+
+// ReloadRules 重新加载自定义告警规则（热更新）。
+func (m *Manager) ReloadRules() {
+	list, err := m.store.ListAlertRules(0)
+	if err != nil {
+		m.logger.Error("读取告警规则失败", "error", err)
+		return
+	}
+	grouped := make(map[int64][]store.AlertRule)
+	for _, rule := range list {
+		if !rule.Enabled {
+			continue
+		}
+		grouped[rule.UPSID] = append(grouped[rule.UPSID], rule)
+	}
+	m.rules.Store(&grouped)
+}
+
+// rulesFor 返回指定 UPS 的全部生效规则（含应用于全部 UPS 的规则）。
+func (m *Manager) rulesFor(upsID int64) []store.AlertRule {
+	p := m.rules.Load()
+	if p == nil {
+		return nil
+	}
+	grouped := *p
+	own := grouped[upsID]
+	global := grouped[0]
+	if len(global) == 0 {
+		return own
+	}
+	out := make([]store.AlertRule, 0, len(own)+len(global))
+	out = append(out, own...)
+	out = append(out, global...)
+	return out
 }
 
 // Stop 停止所有采集协程。
@@ -261,6 +309,8 @@ func (m *Manager) handleSuccess(u store.UPS, r Reading, rs *runtimeSettings) {
 	st.commFailures = 0
 	st.lastError = ""
 	st.successTotal++
+	m.evaluateRulesLocked(u, st, m.rulesFor(u.ID), r, status, now)
+	m.checkBatteryHealthLocked(u, st, rs, r, status, now)
 
 	if wasLost {
 		st.recovery++
@@ -471,6 +521,7 @@ func snapshotOf(st *state) Snapshot {
 		Hostname: st.reading.Hostname, Model: st.reading.Model, SerialNo: st.reading.SerialNo, Firmware: st.reading.Firmware,
 		LineV: st.reading.LineV, LoadPct: st.reading.LoadPct, BCharge: st.reading.BCharge,
 		TimeLeft: st.reading.TimeLeft, BattV: st.reading.BattV, ITemp: st.reading.ITemp,
+		BatteryDate: st.reading.BattDate,
 		Raw:         st.reading.Raw,
 		LastSuccess: st.lastSuccess, CommFailures: st.commFailures, LastError: st.lastError,
 		SuccessTotal: st.successTotal, FailureTotal: st.failureTotal,

@@ -5,7 +5,9 @@
 - **多节点采集**：同时监控多台 master / slave，按 10 秒间隔并发采集
 - **实时面板**：状态、输入电压、负载、电池容量、剩余时间、电池电压、温度、型号与序列号
 - **历史曲线**：1 小时 / 24 小时 / 7 天 / 30 天 / 1 年，自动降采样
-- **事件中心**：断电、恢复、低电量、通信中断/恢复、序列号变更
+- **事件中心**：断电、恢复、低电量、通信中断/恢复、序列号变更、自定义规则触发/恢复、电池更换提醒
+- **自定义告警规则**：按负载、温度、输入电压、剩余续航、电池电量设置高于/低于阈值，支持持续时长与 warning / critical 级别
+- **电池健康提醒**：自动解析电池安装日期，按月龄阈值（默认 36 个月）提醒更换
 - **主从推断**：根据 `master_host` 与 `SERIALNO` 自动推断并支持手动确认
 - **通知渠道**：ntfy、Gotify、Webhook、企业微信应用、企业微信机器人、Telegram，支持单渠道测试与冷却去重
 - **认证与 API**：Session 登录 + 只读 API Token；提供 REST API 与 Prometheus `/metrics`
@@ -117,6 +119,26 @@ NISIP 0.0.0.0
 
 UPScout 会结合 `SERIALNO` 自动推断主从关系，并显示「推断 / 序列号一致 / 已确认 / 关联存疑 / 未匹配」等状态。推断结果可在详情页手动确认或解除。
 
+### 电池健康
+
+UPS 上报 `BATTDATE` / `BATTERY.DATE` 等电池安装日期时，详情页会显示安装日期与已使用月龄。也可以在添加或编辑 UPS 时手动填写电池安装日期（手动值优先于设备上报值）。
+
+当电池月龄达到「设置 → 电池更换提醒」中的阈值（默认 36 个月，设为 0 可关闭）时，会产生「电池健康提醒」事件并推送通知；同一台 UPS 的提醒 7 天内不会重复发送。
+
+### 告警规则
+
+在 UPS 详情页的「告警规则」卡片中，可以针对以下指标创建规则：
+
+| 指标 | 含义 | 单位 |
+|---|---|---|
+| `load` | 负载 | % |
+| `itemp` | 内部温度 | °C |
+| `linev` | 输入电压 | V |
+| `timeleft` | 剩余续航 | 分钟 |
+| `bcharge` | 电池电量 | % |
+
+每条规则可选择高于（`gt`）或低于（`lt`）阈值触发，设置需要持续满足的秒数（0 表示立即触发）以及 `warning` / `critical` 级别。指标恢复到阈值以内后会自动产生恢复事件。规则默认仅对当前 UPS 生效，也可以通过 API 创建 `ups_id = 0` 的全局规则。
+
 ### 通知
 
 在「通知渠道」中添加渠道并设置最低通知级别与冷却时间：
@@ -140,6 +162,8 @@ UPScout 会结合 `SERIALNO` 自动推断主从关系，并显示「推断 / 序
 | `PUT` / `DELETE` | `/api/v1/ups/{id}` | 修改 / 删除 |
 | `POST` | `/api/v1/ups/{id}/link` | 确认或解除主从关联 |
 | `GET` | `/api/v1/ups/{id}/samples` | 历史采样（`from` / `to` / `step=raw\|5m\|auto`） |
+| `GET` / `POST` | `/api/v1/alerts` | 告警规则列表 / 新增 |
+| `PUT` / `DELETE` | `/api/v1/alerts/{id}` | 修改 / 删除告警规则 |
 | `GET` | `/api/v1/events` | 事件列表（`limit` / `before` / `level` / `ups_id`） |
 | `GET` / `POST` | `/api/v1/channels` | 通知渠道 |
 | `PUT` / `DELETE` | `/api/v1/channels/{id}` | 修改 / 删除渠道 |
@@ -224,14 +248,16 @@ scripts/              本地构建与开发脚本
 
 ## 发布
 
-推送 `v*` 标签会触发 GitHub Actions，构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR：
+推送 `v*` 标签会触发 GitHub Actions，单次构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
-镜像标签包括 `latest`、`1.0.0` 与 `1.0`。版本、提交号与构建时间通过 Docker build args 写入二进制。
+镜像标签由标签名自动生成，包括 `latest`、`1.0.4` 与 `1.0`，同一个多架构 manifest 一次产出，不会重复构建。两条构建链均固定在构建机架构执行，arm64 通过 `GOARCH` 交叉编译，不使用 QEMU 模拟。版本、提交号与构建时间通过 Docker build args 写入二进制。
+
+发布前请同步确认：版本标签、`CHANGELOG.md` 中对应条目、README 功能说明；工作流会校验标签与 CHANGELOG 条目是否一致。
 
 ## 安全与限制
 

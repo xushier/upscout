@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xushier/upscout/internal/store"
 )
 
 func TestParseNumber(t *testing.T) {
@@ -193,5 +195,49 @@ func TestStateTransitions(t *testing.T) {
 		if strings.Join(names, ",") != strings.Join(c.want, ",") {
 			t.Errorf("StateTransitions(%s→%s) = %v want %v", c.prev, c.next, names, c.want)
 		}
+	}
+}
+
+func TestBatteryAgeMonths(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.Local)
+	cases := []struct {
+		value  string
+		months int
+		ok     bool
+	}{
+		{"2023-12-06", 36, true},
+		{"2023-12-07", 35, true},
+		{"2023/12/06", 36, true},
+		{"12/06/2023", 36, true},
+		{"2026-13-01", 0, false},
+		{"", 0, false},
+		{"N/A", 0, false},
+		{"2027-01-01", 0, false},
+	}
+	for _, c := range cases {
+		got, ok := BatteryAgeMonths(c.value, now)
+		if ok != c.ok || (ok && got != c.months) {
+			t.Errorf("BatteryAgeMonths(%q) = %d,%v want %d,%v", c.value, got, ok, c.months, c.ok)
+		}
+	}
+}
+
+func TestAlertRuleHelpers(t *testing.T) {
+	rule := store.AlertRule{Metric: "load", Op: "gt", Threshold: 80}
+	if !ruleMatches(rule, 80.1) || ruleMatches(rule, 80) {
+		t.Fatal("高于阈值的匹配逻辑不正确")
+	}
+	if alertRuleCondition(rule) != "负载 高于 80%" {
+		t.Fatalf("条件文案 = %q", alertRuleCondition(rule))
+	}
+	rule.Op = "lt"
+	if !ruleMatches(rule, 79.9) || ruleMatches(rule, 80) {
+		t.Fatal("低于阈值的匹配逻辑不正确")
+	}
+	if alertRuleCondition(rule) != "负载 低于 80%" {
+		t.Fatalf("条件文案 = %q", alertRuleCondition(rule))
+	}
+	if got := formatAlertMetric("itemp", 45.26); got != "45.3 °C" {
+		t.Fatalf("温度格式化 = %q", got)
 	}
 }

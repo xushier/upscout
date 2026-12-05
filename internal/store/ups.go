@@ -32,9 +32,11 @@ type UPS struct {
 	ParentID   sql.NullInt64
 	LinkState  sql.NullString
 	LastSerial sql.NullString
-	Enabled    bool
-	CreatedAt  int64
-	UpdatedAt  int64
+	// BatteryDate 是用户手动设置的电池安装日期（YYYY-MM-DD），优先于设备上报值。
+	BatteryDate string
+	Enabled     bool
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 // Sample 是一条采样记录。
@@ -87,7 +89,7 @@ type APIToken struct {
 func nowUnix() int64 { return time.Now().Unix() }
 
 func (s *Store) ListUps() ([]UPS, error) {
-	rows, err := s.db.Query(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at FROM ups ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +98,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 	for rows.Next() {
 		var u UPS
 		var enabled int
-		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			return nil, err
 		}
 		u.Enabled = enabled == 1
@@ -106,7 +108,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 }
 
 func (s *Store) GetUps(id int64) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
 	return scanUps(row)
 }
 
@@ -117,7 +119,7 @@ type rowScanner interface {
 func scanUps(row rowScanner) (*UPS, error) {
 	var u UPS
 	var enabled int
-	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &enabled, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &enabled, &u.CreatedAt, &u.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -161,8 +163,8 @@ func (s *Store) CreateUps(u *UPS) error {
 		return ErrConflict
 	}
 	now := nowUnix()
-	res, err := s.db.Exec(`INSERT INTO ups(name, host, port, protocol, nut_name, role, master_host, enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		u.Name, u.Host, u.Port, u.Protocol, u.NutName, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), now, now)
+	res, err := s.db.Exec(`INSERT INTO ups(name, host, port, protocol, nut_name, battery_date, role, master_host, enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		u.Name, u.Host, u.Port, u.Protocol, u.NutName, nullString(u.BatteryDate), u.Role, nullString(u.MasterHost), boolInt(u.Enabled), now, now)
 	if err != nil {
 		return err
 	}
@@ -180,8 +182,8 @@ func (s *Store) UpdateUps(u *UPS) error {
 	if exists {
 		return ErrConflict
 	}
-	res, err := s.db.Exec(`UPDATE ups SET name=?, host=?, port=?, protocol=?, nut_name=?, role=?, master_host=?, enabled=?, updated_at=? WHERE id=?`,
-		u.Name, u.Host, u.Port, u.Protocol, u.NutName, u.Role, nullString(u.MasterHost), boolInt(u.Enabled), nowUnix(), u.ID)
+	res, err := s.db.Exec(`UPDATE ups SET name=?, host=?, port=?, protocol=?, nut_name=?, battery_date=?, role=?, master_host=?, enabled=?, updated_at=? WHERE id=?`,
+		u.Name, u.Host, u.Port, u.Protocol, u.NutName, nullString(u.BatteryDate), u.Role, nullString(u.MasterHost), boolInt(u.Enabled), nowUnix(), u.ID)
 	if err != nil {
 		return err
 	}
@@ -205,6 +207,9 @@ func (s *Store) DeleteUps(id int64) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM event WHERE ups_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM alert_rule WHERE ups_id=?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE ups SET parent_id=NULL, link_state=NULL WHERE parent_id=?`, id); err != nil {
@@ -240,7 +245,7 @@ func (s *Store) SetLastSerial(id int64, serial string) error {
 }
 
 func (s *Store) FindMasterByHost(host string) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, enabled, created_at, updated_at
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at
 		FROM ups WHERE role='master' AND lower(host)=lower(?) ORDER BY id LIMIT 1`, strings.TrimSpace(host))
 	return scanUps(row)
 }

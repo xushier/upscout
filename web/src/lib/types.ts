@@ -32,6 +32,9 @@ export interface Ups {
   battv: number | null;
   itemp: number | null;
   raw: Record<string, string> | null;
+  battery_date: string;
+  battery_date_manual: string;
+  battery_age_months: number;
   comm_failures: number;
   last_error?: string;
   updated_at: number;
@@ -75,6 +78,32 @@ export interface EventsResponse {
   has_more: boolean;
 }
 
+export type AlertMetric = "load" | "itemp" | "linev" | "timeleft" | "bcharge";
+export type AlertOp = "gt" | "lt";
+
+export interface AlertRule {
+  id: number;
+  ups_id: number;
+  metric: AlertMetric;
+  op: AlertOp;
+  threshold: number;
+  duration: number;
+  level: Level;
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface AlertRuleInput {
+  ups_id: number;
+  metric: AlertMetric;
+  op: AlertOp;
+  threshold: number;
+  duration: number;
+  level: Level;
+  enabled: boolean;
+}
+
 export type ChannelType = "ntfy" | "gotify" | "webhook" | "wecom_app" | "wecom_bot" | "telegram";
 
 export interface Channel {
@@ -113,6 +142,7 @@ export interface Settings {
   "collect.fail_threshold": number;
   "alert.battery_low": number;
   "alert.runtime_low": number;
+  "alert.battery_age_months": number;
   "retain.sample_days": number;
   "retain.agg_days": number;
 }

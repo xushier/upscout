@@ -27,6 +27,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UpsFormDialog } from "@/components/ups-form-dialog";
 import { MetricsDialog } from "@/components/metrics-dialog";
+import { AlertRulesCard } from "@/components/alert-rules";
 
 const RANGES = [
   { key: "1h", label: "1 小时", seconds: 3600 },
@@ -118,6 +119,12 @@ export default function UpsDetailPage() {
     enabled: Number.isFinite(upsId) && upsId > 0,
   });
 
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: api.settings,
+    staleTime: 60_000,
+  });
+
   const linkMutation = useMutation({
     mutationFn: (action: "confirm" | "unlink") => api.linkUps(upsId, action),
     onSuccess: (_data, action) => {
@@ -177,6 +184,8 @@ export default function UpsDetailPage() {
           : "bg-muted text-muted-foreground";
   const events = eventsQuery.data?.items ?? [];
   const points = samplesQuery.data?.items ?? [];
+  const batteryAgeLimit = settingsQuery.data?.["alert.battery_age_months"] ?? 36;
+  const batteryOld = ups.battery_age_months >= 0 && ups.battery_age_months >= batteryAgeLimit;
   const metrics = buildMetrics(ups);
   const visibleMetrics =
     metricKeys === null ? metrics : metrics.filter((metric) => metricKeys.includes(metric.key));
@@ -189,7 +198,6 @@ export default function UpsDetailPage() {
     { label: "管理软件", key: "VERSION", mono: true },
     { label: "共享模式", key: "SHARE", mono: false },
     { label: "启动时间", key: "STARTTIME", mono: false },
-    { label: "电池更换", key: "BATTDATE", mono: false },
   ].filter((item) => !isBlankValue(raw[item.key]));
 
   return (
@@ -291,6 +299,8 @@ export default function UpsDetailPage() {
         )}
       </div>
 
+      <AlertRulesCard upsId={ups.id} />
+
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -340,6 +350,11 @@ export default function UpsDetailPage() {
             <InfoRow label="节点角色" value={ups.role === "master" ? "主节点" : "从节点"} />
             <InfoRow label="主节点地址" value={ups.master_host || "—"} mono />
             <InfoRow label="最近更新" value={relativeTime(ups.updated_at)} />
+            <InfoRow label="电池安装日期" value={ups.battery_date || "—"} />
+            <InfoRow
+              label="电池使用时长"
+              value={ups.battery_age_months >= 0 ? `${ups.battery_age_months} 个月` : "设备未上报"}
+            />
             {extraInfo.map((item) => (
               <InfoRow
                 key={item.key}
@@ -348,6 +363,11 @@ export default function UpsDetailPage() {
                 mono={item.mono}
               />
             ))}
+            {batteryOld ? (
+              <div className="col-span-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                电池已使用 {ups.battery_age_months} 个月，达到提醒阈值 {batteryAgeLimit} 个月，建议安排更换并做一次断电自检。
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 

@@ -2,6 +2,8 @@ import {
   Activity,
   BatteryCharging,
   BatteryWarning,
+  BellOff,
+  BellRing,
   Rocket,
   RefreshCcw,
   Wifi,
@@ -22,6 +24,9 @@ const eventIcons: Record<string, LucideIcon> = {
   "ups.comm.lost": WifiOff,
   "ups.comm.back": Wifi,
   "ups.serial.changed": RefreshCcw,
+  "ups.battery.health": BatteryWarning,
+  "alert.rule": BellRing,
+  "alert.rule.clear": BellOff,
   "system.started": Rocket,
 };
 

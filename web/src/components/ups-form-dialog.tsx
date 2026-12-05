@@ -33,6 +33,7 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
   const [nutName, setNutName] = useState("ups");
   const [role, setRole] = useState<"master" | "slave">("master");
   const [masterHost, setMasterHost] = useState("");
+  const [batteryDate, setBatteryDate] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [error, setError] = useState("");
 
@@ -45,6 +46,7 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
     setNutName(ups?.nut_name || "ups");
     setRole(ups?.role ?? "master");
     setMasterHost(ups?.master_host ?? "");
+    setBatteryDate(ups?.battery_date_manual ?? "");
     setEnabled(ups?.enabled ?? true);
     setError("");
   }, [open, ups]);
@@ -84,6 +86,7 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
       port: portNum,
       protocol,
       nut_name: protocol === "nut" ? nutName.trim() || "ups" : "ups",
+      battery_date: batteryDate,
       role,
       master_host: role === "slave" ? masterHost.trim() : "",
       enabled,
@@ -197,6 +200,19 @@ export function UpsFormDialog({ open, onOpenChange, ups }: UpsFormDialogProps) {
               </p>
             </div>
           ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ups-battery-date">电池安装日期（可选）</Label>
+            <Input
+              id="ups-battery-date"
+              type="date"
+              value={batteryDate}
+              onChange={(e) => setBatteryDate(e.target.value)}
+            />
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              用于电池月龄提醒；留空则使用设备上报的 BATTDATE
+            </p>
+          </div>
 
           {error ? (
             <div className="rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive">

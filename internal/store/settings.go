@@ -11,6 +11,7 @@ type Settings struct {
 	FailThreshold int     `json:"collect.fail_threshold"`
 	BatteryLow    float64 `json:"alert.battery_low"`
 	RuntimeLow    float64 `json:"alert.runtime_low"`
+	BatteryAge    int     `json:"alert.battery_age_months"`
 	SampleDays    int     `json:"retain.sample_days"`
 	AggDays       int     `json:"retain.agg_days"`
 }
@@ -21,6 +22,7 @@ func DefaultSettings() Settings {
 		Mode: "system", Theme: "blue",
 		Interval: 10, Timeout: 3, FailThreshold: 3,
 		BatteryLow: 20, RuntimeLow: 5,
+		BatteryAge: 36,
 		SampleDays: 7, AggDays: 365,
 	}
 }
@@ -60,6 +62,7 @@ func (s *Store) GetSettings() (Settings, error) {
 	cfg.FailThreshold = intValue(m, "collect.fail_threshold", cfg.FailThreshold)
 	cfg.BatteryLow = floatValue(m, "alert.battery_low", cfg.BatteryLow)
 	cfg.RuntimeLow = floatValue(m, "alert.runtime_low", cfg.RuntimeLow)
+	cfg.BatteryAge = intValue(m, "alert.battery_age_months", cfg.BatteryAge)
 	cfg.SampleDays = intValue(m, "retain.sample_days", cfg.SampleDays)
 	cfg.AggDays = intValue(m, "retain.agg_days", cfg.AggDays)
 	return cfg, nil
@@ -86,15 +89,16 @@ func floatValue(m map[string]string, key string, def float64) float64 {
 // SaveSettings 将设置整体写入。
 func (s *Store) SaveSettings(cfg Settings) error {
 	values := map[string]string{
-		"appearance.mode":        cfg.Mode,
-		"appearance.theme":       cfg.Theme,
-		"collect.interval":       strconv.Itoa(cfg.Interval),
-		"collect.timeout":        strconv.Itoa(cfg.Timeout),
-		"collect.fail_threshold": strconv.Itoa(cfg.FailThreshold),
-		"alert.battery_low":      strconv.FormatFloat(cfg.BatteryLow, 'f', -1, 64),
-		"alert.runtime_low":      strconv.FormatFloat(cfg.RuntimeLow, 'f', -1, 64),
-		"retain.sample_days":     strconv.Itoa(cfg.SampleDays),
-		"retain.agg_days":        strconv.Itoa(cfg.AggDays),
+		"appearance.mode":          cfg.Mode,
+		"appearance.theme":         cfg.Theme,
+		"collect.interval":         strconv.Itoa(cfg.Interval),
+		"collect.timeout":          strconv.Itoa(cfg.Timeout),
+		"collect.fail_threshold":   strconv.Itoa(cfg.FailThreshold),
+		"alert.battery_low":        strconv.FormatFloat(cfg.BatteryLow, 'f', -1, 64),
+		"alert.runtime_low":        strconv.FormatFloat(cfg.RuntimeLow, 'f', -1, 64),
+		"alert.battery_age_months": strconv.Itoa(cfg.BatteryAge),
+		"retain.sample_days":       strconv.Itoa(cfg.SampleDays),
+		"retain.agg_days":          strconv.Itoa(cfg.AggDays),
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

@@ -49,7 +49,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	migrations := []string{migrationV1, migrationV2}
+	migrations := []string{migrationV1, migrationV2, migrationV3}
 	for i := version; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {
@@ -201,4 +201,24 @@ INSERT INTO ups_v2(id, name, host, port, protocol, nut_name, role, master_host, 
 
 DROP TABLE ups;
 ALTER TABLE ups_v2 RENAME TO ups;
+`
+
+// migrationV3 增加电池安装日期与自定义告警规则。
+const migrationV3 = `
+ALTER TABLE ups ADD COLUMN battery_date TEXT;
+
+CREATE TABLE IF NOT EXISTS alert_rule (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ups_id     INTEGER NOT NULL DEFAULT 0,
+    metric     TEXT    NOT NULL,
+    op         TEXT    NOT NULL,
+    threshold  REAL    NOT NULL,
+    duration   INTEGER NOT NULL DEFAULT 0,
+    level      TEXT    NOT NULL DEFAULT 'warning',
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alert_rule_ups ON alert_rule(ups_id);
+CREATE INDEX IF NOT EXISTS idx_event_ups_type_time ON event(ups_id, type, created_at);
 `

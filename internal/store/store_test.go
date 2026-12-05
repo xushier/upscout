@@ -123,6 +123,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	cfg.Interval = 15
 	cfg.BatteryLow = 25
 	cfg.Theme = "emerald"
+	cfg.BatteryAge = 48
 	if err := st.SaveSettings(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,50 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Interval != 15 || got.BatteryLow != 25 || got.Theme != "emerald" {
+	if got.Interval != 15 || got.BatteryLow != 25 || got.Theme != "emerald" || got.BatteryAge != 48 {
 		t.Fatalf("设置未保存: %+v", got)
+	}
+}
+
+func TestAlertRulesAndBatteryDate(t *testing.T) {
+	st := openTestStore(t)
+	u := &UPS{Name: "pve", Host: "10.0.0.3", Port: 3551, Role: "master", BatteryDate: "2023-05-01", Enabled: true}
+	if err := st.CreateUps(u); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetUps(u.ID)
+	if err != nil || got.BatteryDate != "2023-05-01" {
+		t.Fatalf("电池日期未保存: %+v, %v", got, err)
+	}
+	rule := &AlertRule{UPSID: u.ID, Metric: "load", Op: "gt", Threshold: 80, Duration: 60, Level: "warning", Enabled: true}
+	if err := st.CreateAlertRule(rule); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.ListAlertRules(u.ID)
+	if err != nil || len(list) != 1 || list[0].Metric != "load" || !list[0].Enabled {
+		t.Fatalf("ListAlertRules = %+v, %v", list, err)
+	}
+	rule.Threshold = 90
+	if err := st.UpdateAlertRule(rule); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := st.GetAlertRule(rule.ID)
+	if err != nil || updated.Threshold != 90 {
+		t.Fatalf("规则更新失败: %+v, %v", updated, err)
+	}
+	if ok, err := st.HasEventSince(u.ID, "alert.rule", 0); err != nil || ok {
+		t.Fatalf("HasEventSince 应为 false: %v, %v", ok, err)
+	}
+	if _, err := st.CreateEvent(&u.ID, "alert.rule", "warning", "触发", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.HasEventSince(u.ID, "alert.rule", 0); err != nil || !ok {
+		t.Fatalf("HasEventSince 应为 true: %v, %v", ok, err)
+	}
+	if err := st.DeleteUps(u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.ListAlertRules(u.ID); err != nil || len(list) != 0 {
+		t.Fatalf("删除 UPS 后规则应被清理: %+v, %v", list, err)
 	}
 }

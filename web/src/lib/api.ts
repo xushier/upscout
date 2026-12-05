@@ -1,4 +1,6 @@
 import type {
+  AlertRule,
+  AlertRuleInput,
   ApiToken,
   Channel,
   ChannelInput,
@@ -67,6 +69,7 @@ export interface UpsInput {
   port: number;
   protocol: "apcupsd" | "nut";
   nut_name: string;
+  battery_date: string;
   role: "master" | "slave";
   master_host: string;
   enabled: boolean;
@@ -95,6 +98,13 @@ export const api = {
 
   events: (params: { limit?: number; before?: number; level?: string; ups_id?: number }) =>
     request<EventsResponse>(`/api/v1/events${qs(params)}`),
+
+  alerts: (upsId?: number) => request<{ items: AlertRule[] }>(`/api/v1/alerts${qs({ ups_id: upsId })}`),
+  createAlert: (body: AlertRuleInput) =>
+    request<AlertRule>("/api/v1/alerts", { method: "POST", body: JSON.stringify(body) }),
+  updateAlert: (id: number, body: Omit<AlertRuleInput, "ups_id">) =>
+    request<AlertRule>(`/api/v1/alerts/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteAlert: (id: number) => request<{ ok: boolean }>(`/api/v1/alerts/${id}`, { method: "DELETE" }),
 
   channels: () => request<{ items: Channel[]; types: string[] }>("/api/v1/channels"),
   createChannel: (body: ChannelInput) =>

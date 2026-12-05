@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/xushier/upscout/internal/collector"
 	"github.com/xushier/upscout/internal/store"
 )
 
@@ -21,35 +22,38 @@ type childView struct {
 }
 
 type upsView struct {
-	ID           int64             `json:"id"`
-	Name         string            `json:"name"`
-	Host         string            `json:"host"`
-	Port         int               `json:"port"`
-	Protocol     string            `json:"protocol"`
-	NutName      string            `json:"nut_name"`
-	Role         string            `json:"role"`
-	MasterHost   string            `json:"master_host"`
-	Enabled      bool              `json:"enabled"`
-	Status       string            `json:"status"`
-	Online       bool              `json:"online"`
-	Hostname     string            `json:"hostname"`
-	Model        string            `json:"model"`
-	SerialNo     string            `json:"serialno"`
-	Firmware     string            `json:"firmware"`
-	LineV        *float64          `json:"linev"`
-	LoadPct      *float64          `json:"loadpct"`
-	BCharge      *float64          `json:"bcharge"`
-	TimeLeft     *float64          `json:"timeleft"`
-	BattV        *float64          `json:"battv"`
-	ITemp        *float64          `json:"itemp"`
-	Raw          map[string]string `json:"raw"`
-	CommFailures int               `json:"comm_failures"`
-	LastError    string            `json:"last_error,omitempty"`
-	UpdatedAt    int64             `json:"updated_at"`
-	ParentID     *int64            `json:"parent_id"`
-	LinkState    *string           `json:"link_state"`
-	LinkHint     string            `json:"link_hint,omitempty"`
-	Children     []childView       `json:"children"`
+	ID                int64             `json:"id"`
+	Name              string            `json:"name"`
+	Host              string            `json:"host"`
+	Port              int               `json:"port"`
+	Protocol          string            `json:"protocol"`
+	NutName           string            `json:"nut_name"`
+	Role              string            `json:"role"`
+	MasterHost        string            `json:"master_host"`
+	Enabled           bool              `json:"enabled"`
+	Status            string            `json:"status"`
+	Online            bool              `json:"online"`
+	Hostname          string            `json:"hostname"`
+	Model             string            `json:"model"`
+	SerialNo          string            `json:"serialno"`
+	Firmware          string            `json:"firmware"`
+	LineV             *float64          `json:"linev"`
+	LoadPct           *float64          `json:"loadpct"`
+	BCharge           *float64          `json:"bcharge"`
+	TimeLeft          *float64          `json:"timeleft"`
+	BattV             *float64          `json:"battv"`
+	ITemp             *float64          `json:"itemp"`
+	BatteryDate       string            `json:"battery_date"`
+	BatteryDateManual string            `json:"battery_date_manual"`
+	BatteryAgeMonths  int               `json:"battery_age_months"`
+	Raw               map[string]string `json:"raw"`
+	CommFailures      int               `json:"comm_failures"`
+	LastError         string            `json:"last_error,omitempty"`
+	UpdatedAt         int64             `json:"updated_at"`
+	ParentID          *int64            `json:"parent_id"`
+	LinkState         *string           `json:"link_state"`
+	LinkHint          string            `json:"link_hint,omitempty"`
+	Children          []childView       `json:"children"`
 }
 
 func (s *Server) buildUpsViews() ([]upsView, error) {
@@ -65,13 +69,22 @@ func (s *Server) buildUpsViews() ([]upsView, error) {
 		if sn.Status == "" {
 			sn.Status = "UNKNOWN"
 		}
+		batteryDate := strings.TrimSpace(u.BatteryDate)
+		if batteryDate == "" {
+			batteryDate = strings.TrimSpace(sn.BatteryDate)
+		}
+		ageMonths := -1
+		if months, ok := collector.BatteryAgeMonths(batteryDate, time.Now()); ok {
+			ageMonths = months
+		}
 		v := upsView{
 			ID: u.ID, Name: u.Name, Host: u.Host, Port: u.Port, Protocol: u.Protocol, NutName: u.NutName, Role: u.Role,
 			MasterHost: u.MasterHost, Enabled: u.Enabled,
 			Status: sn.Status, Online: sn.Online,
 			Hostname: sn.Hostname, Model: sn.Model, SerialNo: sn.SerialNo, Firmware: sn.Firmware,
 			LineV: sn.LineV, LoadPct: sn.LoadPct, BCharge: sn.BCharge, TimeLeft: sn.TimeLeft,
-			BattV: sn.BattV, ITemp: sn.ITemp, Raw: sn.Raw,
+			BattV: sn.BattV, ITemp: sn.ITemp, BatteryDate: batteryDate, BatteryDateManual: u.BatteryDate, BatteryAgeMonths: ageMonths,
+			Raw:          sn.Raw,
 			CommFailures: sn.CommFailures, LastError: sn.LastError, UpdatedAt: sn.LastSuccess,
 			Children: []childView{},
 		}
@@ -141,22 +154,31 @@ func (s *Server) handleListUps(w http.ResponseWriter, _ *http.Request) {
 }
 
 type upsRequest struct {
-	Name       string `json:"name"`
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	Protocol   string `json:"protocol"`
-	NutName    string `json:"nut_name"`
-	Role       string `json:"role"`
-	MasterHost string `json:"master_host"`
-	Enabled    *bool  `json:"enabled"`
+	Name        string `json:"name"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Protocol    string `json:"protocol"`
+	NutName     string `json:"nut_name"`
+	BatteryDate string `json:"battery_date"`
+	Role        string `json:"role"`
+	MasterHost  string `json:"master_host"`
+	Enabled     *bool  `json:"enabled"`
 }
 
 func normalizeUpsRequest(req *upsRequest) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Host = strings.TrimSpace(req.Host)
 	req.MasterHost = strings.TrimSpace(req.MasterHost)
+	req.BatteryDate = strings.TrimSpace(req.BatteryDate)
 	req.Protocol = strings.ToLower(strings.TrimSpace(req.Protocol))
 	req.NutName = strings.TrimSpace(req.NutName)
+	if req.BatteryDate != "" {
+		t, err := time.ParseInLocation("2006-01-02", req.BatteryDate, time.Local)
+		if err != nil {
+			return fmt.Errorf("电池安装日期格式应为 YYYY-MM-DD")
+		}
+		req.BatteryDate = t.Format("2006-01-02")
+	}
 	if req.Name == "" {
 		return fmt.Errorf("名称不能为空")
 	}
@@ -218,7 +240,7 @@ func (s *Server) handleCreateUps(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	u := &store.UPS{Name: req.Name, Host: req.Host, Port: req.Port, Protocol: req.Protocol, NutName: req.NutName, Role: req.Role, MasterHost: req.MasterHost, Enabled: enabled}
+	u := &store.UPS{Name: req.Name, Host: req.Host, Port: req.Port, Protocol: req.Protocol, NutName: req.NutName, BatteryDate: req.BatteryDate, Role: req.Role, MasterHost: req.MasterHost, Enabled: enabled}
 	if err := s.store.CreateUps(u); err != nil {
 		if mapStoreError(w, err) {
 			return
@@ -261,7 +283,7 @@ func (s *Server) handleUpdateUps(w http.ResponseWriter, r *http.Request) {
 	}
 	u := *old
 	u.Name, u.Host, u.Port, u.Role, u.MasterHost = req.Name, req.Host, req.Port, req.Role, req.MasterHost
-	u.Protocol, u.NutName = req.Protocol, req.NutName
+	u.Protocol, u.NutName, u.BatteryDate = req.Protocol, req.NutName, req.BatteryDate
 	if req.Enabled != nil {
 		u.Enabled = *req.Enabled
 	}

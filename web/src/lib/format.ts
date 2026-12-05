@@ -101,6 +101,9 @@ export const eventTypeTitles: Record<string, string> = {
   "ups.comm.lost": "UPS 通信中断",
   "ups.comm.back": "UPS 通信恢复",
   "ups.serial.changed": "UPS 序列号变更",
+  "ups.battery.health": "电池健康提醒",
+  "alert.rule": "自定义告警触发",
+  "alert.rule.clear": "自定义告警恢复",
   "system.started": "UPScout 已启动",
 };
 
