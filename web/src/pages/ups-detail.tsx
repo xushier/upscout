@@ -5,7 +5,9 @@ import {
   ArrowLeft,
   BellOff,
   BellRing,
+  Download,
   Link2,
+  Loader2,
   Pencil,
   Power,
   SearchX,
@@ -100,6 +102,7 @@ export default function UpsDetailPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [rangeKey, setRangeKey] = useState<RangeKey>("24h");
+  const [exporting, setExporting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -126,6 +129,19 @@ export default function UpsDetailPage() {
     refetchInterval: 60_000,
     enabled: Number.isFinite(upsId) && upsId > 0,
   });
+
+  async function handleExportSamples() {
+    setExporting(true);
+    try {
+      const to = Math.floor(Date.now() / 1000);
+      await api.exportSamples(upsId, to - range.seconds, to, "auto");
+      toast.success("历史数据已导出");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const eventsQuery = useQuery({
     queryKey: ["events", "ups", upsId],
@@ -392,22 +408,33 @@ export default function UpsDetailPage() {
                 : "加载中…"}
             </p>
           </div>
-          <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
-            {RANGES.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => setRangeKey(r.key)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs transition-colors",
-                  rangeKey === r.key
-                    ? "bg-card font-medium text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {r.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportSamples}
+              disabled={exporting || points.length === 0}
+            >
+              {exporting ? <Loader2 className="animate-spin" /> : <Download />}
+              导出 CSV
+            </Button>
+            <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+              {RANGES.map((r) => (
+                <button
+                  key={r.key}
+                  type="button"
+                  onClick={() => setRangeKey(r.key)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs transition-colors",
+                    rangeKey === r.key
+                      ? "bg-card font-medium text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <HistoryCharts points={points} span={range.seconds} loading={samplesQuery.isFetching} />

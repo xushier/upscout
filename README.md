@@ -5,6 +5,7 @@
 - **多节点采集**：同时监控多台 master / slave，按 10 秒间隔并发采集
 - **实时面板**：状态、输入电压、负载、电池容量、剩余时间、电池电压、温度、型号与序列号
 - **历史曲线**：1 小时 / 24 小时 / 7 天 / 30 天 / 1 年，自动降采样
+- **历史数据导出**：在 UPS 详情页按当前时间范围导出采样 CSV，包含状态、输入电压、负载、电池、温度与供电时长
 - **事件中心**：断电、恢复、低电量、通信中断/恢复、序列号变更、自定义规则触发/恢复、电池更换提醒
 - **事件导出**：按级别与 UPS 筛选后导出 CSV，便于审计与事故复盘
 - **自定义告警规则**：按负载、温度、输入电压、剩余续航、电池电量设置高于/低于阈值，支持持续时长与 warning / critical 级别
@@ -172,6 +173,7 @@ UPS 上报 `BATTDATE` / `BATTERY.DATE` 等电池安装日期时，详情页会�
 | `POST` | `/api/v1/ups/{id}/link` | 确认或解除主从关联 |
 | `POST` / `DELETE` | `/api/v1/ups/{id}/mute` | 开启（`minutes` / `reason`）或取消告警静默 |
 | `GET` | `/api/v1/ups/{id}/samples` | 历史采样（`from` / `to` / `step=raw\|5m\|auto`） |
+| `GET` | `/api/v1/ups/{id}/samples/export` | 按时间范围导出历史采样 CSV（`from` / `to` / `step=raw\|5m\|auto`） |
 | `GET` / `POST` | `/api/v1/alerts` | 告警规则列表 / 新增 |
 | `PUT` / `DELETE` | `/api/v1/alerts/{id}` | 修改 / 删除告警规则 |
 | `GET` | `/api/v1/events` | 事件列表（`limit` / `before` / `level` / `ups_id`） |
@@ -261,11 +263,11 @@ scripts/              本地构建与开发脚本
 推送 `v*` 标签会触发 GitHub Actions，单次构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR：
 
 ```bash
-git tag v1.0.8
-git push origin v1.0.8
+git tag v1.0.9
+git push origin v1.0.9
 ```
 
-镜像标签由标签名自动生成，包括 `latest`、`1.0.8` 与 `1.0`，同一个多架构 manifest 一次产出，不会重复构建。两条构建链均固定在构建机架构执行，arm64 通过 `GOARCH` 交叉编译，不使用 QEMU 模拟。版本、提交号与构建时间通过 Docker build args 写入二进制。
+镜像标签由标签名自动生成，包括 `latest`、`1.0.9` 与 `1.0`，同一个多架构 manifest 一次产出，不会重复构建。两条构建链均固定在构建机架构执行，arm64 通过 `GOARCH` 交叉编译，不使用 QEMU 模拟。版本、提交号与构建时间通过 Docker build args 写入二进制。
 
 发布前请同步确认：版本标签、`CHANGELOG.md` 中对应条目、README 功能说明；工作流会校验标签与 CHANGELOG 条目是否一致。
 

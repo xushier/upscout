@@ -130,6 +130,8 @@ export const api = {
   unmuteUps: (id: number) => request<Ups>(`/api/v1/ups/${id}/mute`, { method: "DELETE" }),
   samples: (id: number, from: number, to: number, step: string) =>
     request<SamplesResponse>(`/api/v1/ups/${id}/samples${qs({ from, to, step })}`),
+  exportSamples: (id: number, from: number, to: number, step: string) =>
+    download(`/api/v1/ups/${id}/samples/export${qs({ from, to, step })}`, "upscout-samples.csv"),
 
   events: (params: { limit?: number; before?: number; level?: string; ups_id?: number }) =>
     request<EventsResponse>(`/api/v1/events${qs(params)}`),

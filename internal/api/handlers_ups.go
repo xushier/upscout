@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -451,28 +453,49 @@ func (s *Server) handleSamples(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	now := time.Now().Unix()
-	to := parseIntDefault(r.URL.Query().Get("to"), now)
-	from := parseIntDefault(r.URL.Query().Get("from"), to-3600)
-	if from >= to {
-		writeError(w, http.StatusBadRequest, "invalid_range", "from 必须小于 to")
+	items, resolved, err := s.querySamples(id, r.URL.Query())
+	if err != nil {
+		var qe *sampleQueryError
+		if errors.As(err, &qe) {
+			writeError(w, qe.status, qe.code, qe.message)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "查询历史数据失败")
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"step": resolved, "items": items})
+}
+
+type sampleQueryError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *sampleQueryError) Error() string { return e.message }
+
+// querySamples 解析时间范围与采样精度并读取历史数据，供 JSON 查询与 CSV 导出复用。
+func (s *Server) querySamples(id int64, q url.Values) ([]store.Sample, string, error) {
+	now := time.Now().Unix()
+	to := parseIntDefault(q.Get("to"), now)
+	from := parseIntDefault(q.Get("from"), to-3600)
+	if from >= to {
+		return nil, "", &sampleQueryError{http.StatusBadRequest, "invalid_range", "from 必须小于 to"}
 	}
 	if to-from > 366*86400 {
-		writeError(w, http.StatusBadRequest, "invalid_range", "时间区间不能超过 366 天")
-		return
+		return nil, "", &sampleQueryError{http.StatusBadRequest, "invalid_range", "时间区间不能超过 366 天"}
 	}
-	stepReq := r.URL.Query().Get("step")
+	stepReq := q.Get("step")
 	if stepReq == "" {
 		stepReq = "auto"
 	}
 	var items []store.Sample
+	var err error
 	resolved := stepReq
 	switch stepReq {
 	case "raw":
 		if to-from > 7*86400 {
-			writeError(w, http.StatusBadRequest, "invalid_range", "raw 数据最长支持 7 天")
-			return
+			return nil, "", &sampleQueryError{http.StatusBadRequest, "invalid_range", "raw 数据最长支持 7 天"}
 		}
 		items, err = s.store.QueryRaw(id, from, to)
 	case "5m":
@@ -494,17 +517,15 @@ func (s *Server) handleSamples(w http.ResponseWriter, r *http.Request) {
 			items, err = s.store.QueryAgg(id, from, to, 21600)
 		}
 	default:
-		writeError(w, http.StatusBadRequest, "invalid_step", "step 仅支持 raw / 5m / auto")
-		return
+		return nil, "", &sampleQueryError{http.StatusBadRequest, "invalid_step", "step 仅支持 raw / 5m / auto"}
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", "查询历史数据失败")
-		return
+		return nil, "", err
 	}
 	if items == nil {
 		items = []store.Sample{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"step": resolved, "items": items})
+	return items, resolved, nil
 }
 
 func parseID(r *http.Request, name string) (int64, error) {
