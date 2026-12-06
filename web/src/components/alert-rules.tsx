@@ -43,7 +43,17 @@ function ruleCondition(rule: Pick<AlertRule, "metric" | "op" | "threshold">) {
   return `${meta.label} ${rule.op === "lt" ? "低于" : "高于"} ${thresholdText(rule.threshold)}${meta.unit}`;
 }
 
-export function AlertRulesCard({ upsId }: { upsId: number }) {
+export function AlertRulesCard({
+  upsId,
+  title = "告警规则",
+  description = "按负载、温度、电压、续航等指标自定义触发条件，命中后写入事件并按渠道推送；全局规则可在设置页添加",
+  emptyHint = "还没有自定义规则。可添加例如「负载高于 80% 持续 60 秒」的告警。",
+}: {
+  upsId: number;
+  title?: string;
+  description?: string;
+  emptyHint?: string;
+}) {
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AlertRule | null>(null);
@@ -56,10 +66,10 @@ export function AlertRulesCard({ upsId }: { upsId: number }) {
   const [level, setLevel] = useState<Level>("warning");
   const [enabled, setEnabled] = useState(true);
 
+  const global = upsId === 0;
   const query = useQuery({
-    queryKey: ["alerts", upsId],
-    queryFn: () => api.alerts(upsId),
-    enabled: upsId > 0,
+    queryKey: ["alerts", upsId, global ? "global" : "ups"],
+    queryFn: () => api.alerts(upsId, global ? "global" : undefined),
   });
 
   useEffect(() => {
@@ -131,10 +141,8 @@ export function AlertRulesCard({ upsId }: { upsId: number }) {
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
         <div>
-          <CardTitle className="text-sm">告警规则</CardTitle>
-          <CardDescription className="mt-1 text-xs">
-            按负载、温度、电压、续航等指标自定义触发条件，命中后写入事件并按渠道推送
-          </CardDescription>
+          <CardTitle className="text-sm">{title}</CardTitle>
+          <CardDescription className="mt-1 text-xs">{description}</CardDescription>
         </div>
         <Button variant="outline" size="sm" onClick={openCreate}>
           <Plus />
@@ -153,9 +161,7 @@ export function AlertRulesCard({ upsId }: { upsId: number }) {
             {query.error instanceof ApiError ? query.error.message : "读取告警规则失败，请稍后重试"}
           </p>
         ) : rules.length === 0 ? (
-          <p className="py-4 text-center text-xs text-muted-foreground">
-            还没有自定义规则。可添加例如「负载高于 80% 持续 60 秒」的告警。
-          </p>
+          <p className="py-4 text-center text-xs text-muted-foreground">{emptyHint}</p>
         ) : (
           <div className="divide-y">
             {rules.map((rule) => (
@@ -205,7 +211,11 @@ export function AlertRulesCard({ upsId }: { upsId: number }) {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? "编辑告警规则" : "添加告警规则"}</DialogTitle>
-            <DialogDescription>指标越界并持续达到设定时间后触发告警</DialogDescription>
+            <DialogDescription>
+              {global
+                ? "规则对所有 UPS 生效，指标越界并持续达到设定时间后触发告警"
+                : "指标越界并持续达到设定时间后触发告警"}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">

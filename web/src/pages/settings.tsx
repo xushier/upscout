@@ -50,6 +50,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { AlertRulesCard } from "@/components/alert-rules";
 
 function Section({
   title,
@@ -446,7 +447,7 @@ export default function SettingsPage() {
 
       <Section
         title="告警阈值"
-        description="低电量判定与电池更换提醒，自定义指标规则可在各 UPS 详情页添加"
+        description="低电量判定与电池更换提醒；单台指标规则在 UPS 详情页添加，全局规则见下方"
         footer={
           <Button size="sm" onClick={saveAlert} disabled={saveMutation.isPending}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : null}
@@ -489,6 +490,13 @@ export default function SettingsPage() {
           />
         </div>
       </Section>
+
+      <AlertRulesCard
+        upsId={0}
+        title="全局告警规则"
+        description="对所有 UPS 生效；单台 UPS 的专属规则仍在各自详情页管理"
+        emptyHint="还没有全局规则。可添加例如「负载高于 80% 持续 60 秒」，对所有 UPS 生效。"
+      />
 
       <Section
         title="数据保留"

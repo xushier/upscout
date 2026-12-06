@@ -70,11 +70,21 @@ func normalizeAlertRuleRequest(req *alertRuleRequest) error {
 }
 
 func (s *Server) handleListAlerts(w http.ResponseWriter, r *http.Request) {
-	upsID := parseIntDefault(r.URL.Query().Get("ups_id"), 0)
+	q := r.URL.Query()
+	upsID := parseIntDefault(q.Get("ups_id"), 0)
 	list, err := s.store.ListAlertRules(upsID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "读取告警规则失败")
 		return
+	}
+	if q.Get("scope") == "global" {
+		global := make([]store.AlertRule, 0, len(list))
+		for _, rule := range list {
+			if rule.UPSID == 0 {
+				global = append(global, rule)
+			}
+		}
+		list = global
 	}
 	if list == nil {
 		list = []store.AlertRule{}

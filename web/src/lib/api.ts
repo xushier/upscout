@@ -138,7 +138,8 @@ export const api = {
   exportEvents: (params: { from?: number; to?: number; level?: string; ups_id?: number } = {}) =>
     download(`/api/v1/events/export${qs(params)}`, "upscout-events.csv"),
 
-  alerts: (upsId?: number) => request<{ items: AlertRule[] }>(`/api/v1/alerts${qs({ ups_id: upsId })}`),
+  alerts: (upsId?: number, scope?: string) =>
+    request<{ items: AlertRule[] }>(`/api/v1/alerts${qs({ ups_id: upsId, scope })}`),
   createAlert: (body: AlertRuleInput) =>
     request<AlertRule>("/api/v1/alerts", { method: "POST", body: JSON.stringify(body) }),
   updateAlert: (id: number, body: Omit<AlertRuleInput, "ups_id">) =>
