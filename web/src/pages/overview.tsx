@@ -231,6 +231,11 @@ export default function OverviewPage() {
                             已停用
                           </Badge>
                         ) : null}
+                        {u.muted_until > Date.now() / 1000 ? (
+                          <Badge variant="warning" className="px-1.5 text-[10px]">
+                            静默中
+                          </Badge>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {u.host}:{u.port}

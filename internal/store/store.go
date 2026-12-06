@@ -49,7 +49,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	migrations := []string{migrationV1, migrationV2, migrationV3}
+	migrations := []string{migrationV1, migrationV2, migrationV3, migrationV4}
 	for i := version; i < len(migrations); i++ {
 		tx, err := s.db.Begin()
 		if err != nil {
@@ -221,4 +221,10 @@ CREATE TABLE IF NOT EXISTS alert_rule (
 );
 CREATE INDEX IF NOT EXISTS idx_alert_rule_ups ON alert_rule(ups_id);
 CREATE INDEX IF NOT EXISTS idx_event_ups_type_time ON event(ups_id, type, created_at);
+`
+
+// migrationV4 增加告警静默（维护窗口）字段。
+const migrationV4 = `
+ALTER TABLE ups ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ups ADD COLUMN mute_reason TEXT;
 `

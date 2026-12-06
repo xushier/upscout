@@ -41,6 +41,8 @@ export interface Ups {
   parent_id: number | null;
   link_state: string | null;
   link_hint?: string;
+  muted_until: number;
+  mute_reason: string;
   children: UpsChild[];
 }
 
@@ -104,7 +106,18 @@ export interface AlertRuleInput {
   enabled: boolean;
 }
 
-export type ChannelType = "ntfy" | "gotify" | "webhook" | "wecom_app" | "wecom_bot" | "telegram";
+export type ChannelType =
+  | "ntfy"
+  | "gotify"
+  | "webhook"
+  | "wecom_app"
+  | "wecom_bot"
+  | "telegram"
+  | "dingtalk"
+  | "feishu"
+  | "bark"
+  | "pushplus"
+  | "serverchan";
 
 export interface Channel {
   id: number;

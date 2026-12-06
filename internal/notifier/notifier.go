@@ -235,13 +235,26 @@ func send(ctx context.Context, client *http.Client, typ string, cfg map[string]a
 		return sendWecomBot(ctx, client, cfg, msg)
 	case "telegram":
 		return sendTelegram(ctx, client, cfg, msg)
+	case "dingtalk":
+		return sendDingTalk(ctx, client, cfg, msg)
+	case "feishu":
+		return sendFeishu(ctx, client, cfg, msg)
+	case "bark":
+		return sendBark(ctx, client, cfg, msg)
+	case "pushplus":
+		return sendPushPlus(ctx, client, cfg, msg)
+	case "serverchan":
+		return sendServerChan(ctx, client, cfg, msg)
 	default:
 		return 0, "", fmt.Errorf("未知渠道类型: %s", typ)
 	}
 }
 
 // ChannelTypes 是支持的渠道类型。
-var ChannelTypes = []string{"ntfy", "gotify", "webhook", "wecom_app", "wecom_bot", "telegram"}
+var ChannelTypes = []string{
+	"ntfy", "gotify", "webhook", "wecom_app", "wecom_bot", "telegram",
+	"dingtalk", "feishu", "bark", "pushplus", "serverchan",
+}
 
 func validChannelType(typ string) bool {
 	for _, t := range ChannelTypes {

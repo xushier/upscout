@@ -8,8 +8,9 @@
 - **事件中心**：断电、恢复、低电量、通信中断/恢复、序列号变更、自定义规则触发/恢复、电池更换提醒
 - **自定义告警规则**：按负载、温度、输入电压、剩余续航、电池电量设置高于/低于阈值，支持持续时长与 warning / critical 级别
 - **电池健康提醒**：自动解析电池安装日期，按月龄阈值（默认 36 个月）提醒更换
+- **告警静默**：按维护窗口临时静默单台 UPS 的通知，事件照常记录
 - **主从推断**：根据 `master_host` 与 `SERIALNO` 自动推断并支持手动确认
-- **通知渠道**：ntfy、Gotify、Webhook、企业微信应用、企业微信机器人、Telegram，支持单渠道测试与冷却去重
+- **通知渠道**：ntfy、Gotify、Webhook、企业微信应用、企业微信机器人、Telegram、钉钉、飞书、Bark、PushPlus、Server酱，支持单渠道测试与冷却去重
 - **认证与 API**：Session 登录 + 只读 API Token；提供 REST API 与 Prometheus `/metrics`
 - **界面**：中文、明暗模式、六种主题色、移动端适配
 
@@ -141,12 +142,16 @@ UPS 上报 `BATTDATE` / `BATTERY.DATE` 等电池安装日期时，详情页会�
 
 ### 通知
 
-在「通知渠道」中添加渠道并设置最低通知级别与冷却时间：
+在「通知渠道」中添加渠道并设置最低通知级别与冷却时间。支持 ntfy、Gotify、Webhook、企业微信应用、企业微信机器人、Telegram、钉钉机器人、飞书机器人、Bark、PushPlus 与 Server酱；钉钉与飞书可填写密钥启用加签/签名校验，Bark 支持自建服务器：
 
 - 严重事件（断电、低电量、通信中断）不受冷却限制；
 - 冷却按「渠道 + UPS + 事件类型」去重，发送成功后才记录；
 - 每个渠道均可「测试通知」，未保存的配置也能直接测试；
 - Token / Secret 等密钥在接口返回时会脱敏为 `****` + 后 4 位。
+
+### 告警静默
+
+在 UPS 详情页点击「静默」，选择 1 小时 / 4 小时 / 24 小时 / 7 天并填写原因即可开启维护窗口。静默期间事件仍会记录，但不会经过任何通知渠道推送；到期后自动恢复，也可以随时手动取消。总览卡片会标记处于静默期的节点。
 
 ### API 与 Prometheus
 
@@ -161,6 +166,7 @@ UPS 上报 `BATTDATE` / `BATTERY.DATE` 等电池安装日期时，详情页会�
 | `GET` / `POST` | `/api/v1/ups` | UPS 列表 / 新增 |
 | `PUT` / `DELETE` | `/api/v1/ups/{id}` | 修改 / 删除 |
 | `POST` | `/api/v1/ups/{id}/link` | 确认或解除主从关联 |
+| `POST` / `DELETE` | `/api/v1/ups/{id}/mute` | 开启（`minutes` / `reason`）或取消告警静默 |
 | `GET` | `/api/v1/ups/{id}/samples` | 历史采样（`from` / `to` / `step=raw\|5m\|auto`） |
 | `GET` / `POST` | `/api/v1/alerts` | 告警规则列表 / 新增 |
 | `PUT` / `DELETE` | `/api/v1/alerts/{id}` | 修改 / 删除告警规则 |
@@ -251,11 +257,11 @@ scripts/              本地构建与开发脚本
 推送 `v*` 标签会触发 GitHub Actions，单次构建 `linux/amd64` 与 `linux/arm64` 双架构镜像并推送到 GHCR：
 
 ```bash
-git tag v1.0.4
-git push origin v1.0.4
+git tag v1.0.5
+git push origin v1.0.5
 ```
 
-镜像标签由标签名自动生成，包括 `latest`、`1.0.4` 与 `1.0`，同一个多架构 manifest 一次产出，不会重复构建。两条构建链均固定在构建机架构执行，arm64 通过 `GOARCH` 交叉编译，不使用 QEMU 模拟。版本、提交号与构建时间通过 Docker build args 写入二进制。
+镜像标签由标签名自动生成，包括 `latest`、`1.0.5` 与 `1.0`，同一个多架构 manifest 一次产出，不会重复构建。两条构建链均固定在构建机架构执行，arm64 通过 `GOARCH` 交叉编译，不使用 QEMU 模拟。版本、提交号与构建时间通过 Docker build args 写入二进制。
 
 发布前请同步确认：版本标签、`CHANGELOG.md` 中对应条目、README 功能说明；工作流会校验标签与 CHANGELOG 条目是否一致。
 

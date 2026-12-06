@@ -89,6 +89,50 @@ const TYPE_FIELDS: Record<ChannelType, FieldSpec[]> = {
     { key: "chat_id", label: "Chat ID", placeholder: "-1001234567890" },
     { key: "proxy", label: "代理地址（可选）", placeholder: "http://127.0.0.1:7890" },
   ],
+  dingtalk: [
+    {
+      key: "webhook_url",
+      label: "机器人 Webhook",
+      placeholder: "https://oapi.dingtalk.com/robot/send?access_token=xxx",
+    },
+    {
+      key: "secret",
+      label: "加签密钥（可选）",
+      secret: true,
+      placeholder: "SECxxxxxxxx",
+      help: "机器人安全设置选择「加签」时填写，用于计算签名",
+    },
+  ],
+  feishu: [
+    {
+      key: "webhook_url",
+      label: "机器人 Webhook",
+      placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/xxx",
+    },
+    {
+      key: "secret",
+      label: "签名校验密钥（可选）",
+      secret: true,
+      placeholder: "机器人开启签名校验时填写",
+    },
+  ],
+  bark: [
+    {
+      key: "server",
+      label: "服务器地址（可选）",
+      placeholder: "https://api.day.app",
+      help: "留空使用官方地址，也可以填写自建 Bark 服务",
+    },
+    { key: "device_key", label: "设备 Key", secret: true, placeholder: "xxxxxxxxxxxx" },
+    { key: "group", label: "分组（可选）", placeholder: "UPScout" },
+  ],
+  pushplus: [
+    { key: "token", label: "Token", secret: true, placeholder: "xxxxxxxxxxxx" },
+    { key: "topic", label: "群组编码（可选）", placeholder: "留空发送给自己" },
+  ],
+  serverchan: [
+    { key: "sendkey", label: "SendKey", secret: true, placeholder: "SCTxxxxxxxx" },
+  ],
 };
 
 function defaultsFor(type: ChannelType): Record<string, string> {
@@ -97,6 +141,7 @@ function defaultsFor(type: ChannelType): Record<string, string> {
   if (type === "ntfy") fields.server = "https://ntfy.sh";
   if (type === "webhook") fields.method = "POST";
   if (type === "wecom_app") fields.touser = "@all";
+  if (type === "bark") fields.server = "https://api.day.app";
   return fields;
 }
 

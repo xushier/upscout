@@ -81,6 +81,8 @@ func (s *Server) Routes() http.Handler {
 			r.Put("/ups/{id}", s.handleUpdateUps)
 			r.Delete("/ups/{id}", s.handleDeleteUps)
 			r.Post("/ups/{id}/link", s.handleLinkUps)
+			r.Post("/ups/{id}/mute", s.handleMuteUps)
+			r.Delete("/ups/{id}/mute", s.handleUnmuteUps)
 			r.Get("/ups/{id}/samples", s.handleSamples)
 
 			r.Get("/events", s.handleListEvents)
@@ -127,6 +129,10 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		name = "index.html"
 	}
 	if st, err := fs.Stat(s.webFS, name); err != nil || st.IsDir() {
+		if path.Ext(name) != "" {
+			writeError(w, http.StatusNotFound, "not_found", "资源不存在")
+			return
+		}
 		name = "index.html"
 	}
 	data, err := fs.ReadFile(s.webFS, name)

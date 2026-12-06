@@ -178,3 +178,33 @@ func TestAlertRulesAndBatteryDate(t *testing.T) {
 		t.Fatalf("删除 UPS 后规则应被清理: %+v, %v", list, err)
 	}
 }
+
+func TestUpsMute(t *testing.T) {
+	st := openTestStore(t)
+	u := &UPS{Name: "pve", Host: "10.0.0.4", Port: 3551, Role: "master", Enabled: true}
+	if err := st.CreateUps(u); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Hour).Unix()
+	if err := st.SetUpsMute(u.ID, until, "维护窗口"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetUps(u.ID)
+	if err != nil || got.MutedUntil != until || got.MuteReason != "维护窗口" {
+		t.Fatalf("静默设置未保存: %+v, %v", got, err)
+	}
+	list, err := st.ListUps()
+	if err != nil || len(list) != 1 || list[0].MutedUntil != until || list[0].MuteReason != "维护窗口" {
+		t.Fatalf("ListUps 未返回静默字段: %+v, %v", list, err)
+	}
+	if err := st.SetUpsMute(u.ID, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetUps(u.ID)
+	if err != nil || got.MutedUntil != 0 || got.MuteReason != "" {
+		t.Fatalf("取消静默失败: %+v, %v", got, err)
+	}
+	if err := st.SetUpsMute(9999, until, "x"); err != ErrNotFound {
+		t.Fatalf("不存在的 UPS 应返回 ErrNotFound, got %v", err)
+	}
+}

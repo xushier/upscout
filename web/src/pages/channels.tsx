@@ -3,15 +3,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   BellRing,
+  Bird,
   Building2,
   Loader2,
   Megaphone,
+  MessageCircle,
   MessagesSquare,
   MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   Send,
+  Server,
+  Smartphone,
   Trash2,
   Webhook,
   type LucideIcon,
@@ -44,6 +48,11 @@ const typeIcons: Record<ChannelType, LucideIcon> = {
   wecom_app: Building2,
   wecom_bot: MessagesSquare,
   telegram: Send,
+  dingtalk: MessageCircle,
+  feishu: Bird,
+  bark: Smartphone,
+  pushplus: Megaphone,
+  serverchan: Server,
 };
 
 function levelVariant(level: Level): "default" | "warning" | "destructive" {
@@ -68,6 +77,16 @@ function channelSummary(channel: Channel): string {
       return "群机器人 Webhook";
     case "telegram":
       return `Chat ${str("chat_id") || "—"}`;
+    case "dingtalk":
+      return "钉钉群机器人";
+    case "feishu":
+      return "飞书群机器人";
+    case "bark":
+      return str("server") || "https://api.day.app";
+    case "pushplus":
+      return str("topic") ? `群组 ${str("topic")}` : "一对一推送";
+    case "serverchan":
+      return "Server酱推送";
     default:
       return "";
   }

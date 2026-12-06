@@ -184,6 +184,17 @@ func (m *Manager) Reload() {
 	}
 }
 
+// ApplyMute 更新缓存的告警静默状态，不重启采集协程。
+func (m *Manager) ApplyMute(id int64, until int64, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cached, ok := m.ups[id]; ok {
+		cached.MutedUntil = until
+		cached.MuteReason = reason
+		m.ups[id] = cached
+	}
+}
+
 // ReloadRules 重新加载自定义告警规则（热更新）。
 func (m *Manager) ReloadRules() {
 	list, err := m.store.ListAlertRules(0)
@@ -402,6 +413,13 @@ func (m *Manager) handleFailure(u store.UPS, err error) {
 }
 
 func (m *Manager) emitLocked(u store.UPS, typ, level, title, message, status string, detail map[string]any, push bool) {
+	muted := false
+	if push {
+		if cached, ok := m.ups[u.ID]; ok && cached.MutedUntil > time.Now().Unix() {
+			muted = true
+			push = false
+		}
+	}
 	detailJSON := ""
 	if len(detail) > 0 {
 		if b, err := json.Marshal(detail); err == nil {
@@ -409,10 +427,13 @@ func (m *Manager) emitLocked(u store.UPS, typ, level, title, message, status str
 		}
 	}
 	upsID := u.ID
-	ev, err := m.store.CreateEvent(&upsID, typ, level, message, detailJSON, !push)
+	ev, err := m.store.CreateEvent(&upsID, typ, level, message, detailJSON, !push && !muted)
 	if err != nil {
 		m.logger.Error("写入事件失败", "error", err)
 		return
+	}
+	if muted {
+		m.logger.Info("UPS 处于静默期，已跳过通知", "event", typ, "ups", u.Name)
 	}
 	m.logger.Info("产生事件", "event", typ, "level", level, "ups", u.Name)
 	if !push || m.notifier == nil {

@@ -34,9 +34,13 @@ type UPS struct {
 	LastSerial sql.NullString
 	// BatteryDate 是用户手动设置的电池安装日期（YYYY-MM-DD），优先于设备上报值。
 	BatteryDate string
-	Enabled     bool
-	CreatedAt   int64
-	UpdatedAt   int64
+	// MutedUntil 是告警静默截止时间戳（Unix 秒），0 表示未静默。
+	MutedUntil int64
+	// MuteReason 是静默原因，仅用于展示。
+	MuteReason string
+	Enabled    bool
+	CreatedAt  int64
+	UpdatedAt  int64
 }
 
 // Sample 是一条采样记录。
@@ -89,7 +93,7 @@ type APIToken struct {
 func nowUnix() int64 { return time.Now().Unix() }
 
 func (s *Store) ListUps() ([]UPS, error) {
-	rows, err := s.db.Query(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at FROM ups ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), muted_until, COALESCE(mute_reason,''), enabled, created_at, updated_at FROM ups ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +102,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 	for rows.Next() {
 		var u UPS
 		var enabled int
-		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &u.MutedUntil, &u.MuteReason, &enabled, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			return nil, err
 		}
 		u.Enabled = enabled == 1
@@ -108,7 +112,7 @@ func (s *Store) ListUps() ([]UPS, error) {
 }
 
 func (s *Store) GetUps(id int64) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), muted_until, COALESCE(mute_reason,''), enabled, created_at, updated_at FROM ups WHERE id = ?`, id)
 	return scanUps(row)
 }
 
@@ -119,7 +123,7 @@ type rowScanner interface {
 func scanUps(row rowScanner) (*UPS, error) {
 	var u UPS
 	var enabled int
-	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &enabled, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Name, &u.Host, &u.Port, &u.Protocol, &u.NutName, &u.Role, &u.MasterHost, &u.ParentID, &u.LinkState, &u.LastSerial, &u.BatteryDate, &u.MutedUntil, &u.MuteReason, &enabled, &u.CreatedAt, &u.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -245,9 +249,21 @@ func (s *Store) SetLastSerial(id int64, serial string) error {
 }
 
 func (s *Store) FindMasterByHost(host string) (*UPS, error) {
-	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), enabled, created_at, updated_at
+	row := s.db.QueryRow(`SELECT id, name, host, port, COALESCE(protocol,'apcupsd'), COALESCE(nut_name,'ups'), role, COALESCE(master_host,''), parent_id, link_state, last_serial, COALESCE(battery_date,''), muted_until, COALESCE(mute_reason,''), enabled, created_at, updated_at
 		FROM ups WHERE role='master' AND lower(host)=lower(?) ORDER BY id LIMIT 1`, strings.TrimSpace(host))
 	return scanUps(row)
+}
+
+// SetUpsMute 设置告警静默截止时间与原因；until 为 0 表示取消静默。
+func (s *Store) SetUpsMute(id int64, until int64, reason string) error {
+	res, err := s.db.Exec(`UPDATE ups SET muted_until=?, mute_reason=?, updated_at=? WHERE id=?`, until, nullString(reason), nowUnix(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func nullString(s string) any {

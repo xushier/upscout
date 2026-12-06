@@ -139,13 +139,36 @@ func validateConfig(typ string, cfg map[string]any) error {
 		if proxy := cfgString(cfg, "proxy"); proxy != "" && !validHTTPURL(proxy) {
 			return fmt.Errorf("Telegram proxy 地址不合法")
 		}
+	case "dingtalk":
+		if !validHTTPURL(cfgString(cfg, "webhook_url")) {
+			return fmt.Errorf("钉钉机器人 webhook_url 不合法")
+		}
+	case "feishu":
+		if !validHTTPURL(cfgString(cfg, "webhook_url")) {
+			return fmt.Errorf("飞书机器人 webhook_url 不合法")
+		}
+	case "bark":
+		if server := cfgString(cfg, "server"); server != "" && !validHTTPURL(server) {
+			return fmt.Errorf("Bark 服务器地址不合法")
+		}
+		if cfgString(cfg, "device_key") == "" {
+			return fmt.Errorf("Bark 设备 Key 不能为空")
+		}
+	case "pushplus":
+		if cfgString(cfg, "token") == "" {
+			return fmt.Errorf("PushPlus token 不能为空")
+		}
+	case "serverchan":
+		if cfgString(cfg, "sendkey") == "" {
+			return fmt.Errorf("Server酱 SendKey 不能为空")
+		}
 	default:
 		return fmt.Errorf("未知渠道类型: %s", typ)
 	}
 	return nil
 }
 
-var secretKeys = []string{"token", "corpsecret", "bot_token"}
+var secretKeys = []string{"token", "corpsecret", "bot_token", "secret", "device_key", "sendkey"}
 
 // MaskConfig 将渠道配置中的密钥替换为 **** + 后 4 位。
 func MaskConfig(configJSON string) string {

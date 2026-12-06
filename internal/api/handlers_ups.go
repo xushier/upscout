@@ -53,6 +53,8 @@ type upsView struct {
 	ParentID          *int64            `json:"parent_id"`
 	LinkState         *string           `json:"link_state"`
 	LinkHint          string            `json:"link_hint,omitempty"`
+	MutedUntil        int64             `json:"muted_until"`
+	MuteReason        string            `json:"mute_reason"`
 	Children          []childView       `json:"children"`
 }
 
@@ -86,6 +88,7 @@ func (s *Server) buildUpsViews() ([]upsView, error) {
 			BattV: sn.BattV, ITemp: sn.ITemp, BatteryDate: batteryDate, BatteryDateManual: u.BatteryDate, BatteryAgeMonths: ageMonths,
 			Raw:          sn.Raw,
 			CommFailures: sn.CommFailures, LastError: sn.LastError, UpdatedAt: sn.LastSuccess,
+			MutedUntil: u.MutedUntil, MuteReason: u.MuteReason,
 			Children: []childView{},
 		}
 		if u.ParentID.Valid {
@@ -372,6 +375,67 @@ func (s *Server) handleLinkUps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.manager.Reload()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+type muteRequest struct {
+	Minutes int    `json:"minutes"`
+	Reason  string `json:"reason"`
+}
+
+const maxMuteMinutes = 30 * 24 * 60
+
+func (s *Server) handleMuteUps(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	var req muteRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "请求体格式错误")
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Minutes < 0 || req.Minutes > maxMuteMinutes {
+		writeError(w, http.StatusBadRequest, "invalid_duration", "静默时长需在 0-43200 分钟之间")
+		return
+	}
+	if len([]rune(req.Reason)) > 120 {
+		writeError(w, http.StatusBadRequest, "invalid_reason", "静默原因不能超过 120 个字符")
+		return
+	}
+	var until int64
+	if req.Minutes > 0 {
+		until = time.Now().Add(time.Duration(req.Minutes) * time.Minute).Unix()
+	}
+	s.applyUpsMute(w, id, until, req.Reason)
+}
+
+func (s *Server) handleUnmuteUps(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_id", "无效的 ID")
+		return
+	}
+	s.applyUpsMute(w, id, 0, "")
+}
+
+func (s *Server) applyUpsMute(w http.ResponseWriter, id, until int64, reason string) {
+	if err := s.store.SetUpsMute(id, until, reason); err != nil {
+		if !mapStoreError(w, err) {
+			writeError(w, http.StatusInternalServerError, "internal", "保存静默设置失败")
+		}
+		return
+	}
+	s.manager.ApplyMute(id, until, reason)
+	views, _ := s.buildUpsViews()
+	for _, v := range views {
+		if v.ID == id {
+			writeJSON(w, http.StatusOK, v)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

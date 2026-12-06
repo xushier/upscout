@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BellOff,
+  BellRing,
   Link2,
   Pencil,
   Power,
@@ -28,6 +30,9 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { UpsFormDialog } from "@/components/ups-form-dialog";
 import { MetricsDialog } from "@/components/metrics-dialog";
 import { AlertRulesCard } from "@/components/alert-rules";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 const RANGES = [
   { key: "1h", label: "1 小时", seconds: 3600 },
@@ -35,6 +40,13 @@ const RANGES = [
   { key: "7d", label: "7 天", seconds: 7 * 86400 },
   { key: "30d", label: "30 天", seconds: 30 * 86400 },
   { key: "1y", label: "1 年", seconds: 365 * 86400 },
+] as const;
+
+const MUTE_OPTIONS = [
+  { minutes: 60, label: "1 小时" },
+  { minutes: 240, label: "4 小时" },
+  { minutes: 1440, label: "24 小时" },
+  { minutes: 10080, label: "7 天" },
 ] as const;
 
 type RangeKey = (typeof RANGES)[number]["key"];
@@ -91,6 +103,9 @@ export default function UpsDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
+  const [muteOpen, setMuteOpen] = useState(false);
+  const [muteMinutes, setMuteMinutes] = useState<number>(MUTE_OPTIONS[0].minutes);
+  const [muteReason, setMuteReason] = useState("");
   const { keys: metricKeys } = useMetricSelection(upsId);
 
   const upsQuery = useQuery({
@@ -144,6 +159,25 @@ export default function UpsDetailPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "删除失败"),
   });
 
+  const muteMutation = useMutation({
+    mutationFn: () => api.muteUps(upsId, muteMinutes, muteReason.trim()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ups"] });
+      setMuteOpen(false);
+      toast.success("已开启告警静默");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "静默失败"),
+  });
+
+  const unmuteMutation = useMutation({
+    mutationFn: () => api.unmuteUps(upsId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ups"] });
+      toast.success("已取消告警静默");
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "操作失败"),
+  });
+
   if (upsQuery.isSuccess && !ups) {
     return (
       <EmptyState
@@ -174,6 +208,7 @@ export default function UpsDetailPage() {
   }
 
   const parent = ups.parent_id != null ? upsQuery.data?.items.find((u) => u.id === ups.parent_id) : undefined;
+  const muted = ups.muted_until > Math.floor(Date.now() / 1000);
   const statusBg =
     ups.status === "ONLINE"
       ? "bg-success/10 text-success"
@@ -213,6 +248,12 @@ export default function UpsDetailPage() {
             <h1 className="truncate text-xl font-bold tracking-tight">{ups.name}</h1>
             <StatusBadge status={ups.status} />
             {!ups.enabled ? <Badge variant="muted">已停用</Badge> : null}
+            {muted ? (
+              <Badge variant="warning">
+                <BellOff className="size-3" />
+                静默中
+              </Badge>
+            ) : null}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {ups.host}:{ups.port} · {ups.role === "slave" ? "从节点" : "主节点"}
@@ -220,6 +261,22 @@ export default function UpsDetailPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {muted ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => unmuteMutation.mutate()}
+              disabled={unmuteMutation.isPending}
+            >
+              <BellRing />
+              取消静默
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setMuteOpen(true)}>
+              <BellOff />
+              静默
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Pencil />
             编辑
@@ -235,6 +292,30 @@ export default function UpsDetailPage() {
           </Button>
         </div>
       </div>
+
+      {muted ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2 text-xs text-warning">
+            <BellOff className="mt-0.5 size-4 shrink-0" />
+            <div className="leading-relaxed">
+              <div className="font-medium">
+                告警通知已静默至 {formatDateTime(ups.muted_until)}
+                {ups.mute_reason ? `（${ups.mute_reason}）` : ""}
+              </div>
+              <div className="text-[11px] opacity-80">静默期间事件仍会记录，但不会发送通知。</div>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => unmuteMutation.mutate()}
+            disabled={unmuteMutation.isPending}
+          >
+            <BellRing />
+            取消静默
+          </Button>
+        </div>
+      ) : null}
 
       <Card>
         <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
@@ -470,6 +551,58 @@ export default function UpsDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={muteOpen} onOpenChange={setMuteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>静默告警通知</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>静默时长</Label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {MUTE_OPTIONS.map((option) => (
+                  <button
+                    key={option.minutes}
+                    type="button"
+                    onClick={() => setMuteMinutes(option.minutes)}
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-xs transition-colors",
+                      muteMinutes === option.minutes
+                        ? "border-primary bg-primary/10 font-medium text-primary"
+                        : "hover:bg-accent",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mute-reason">原因（可选）</Label>
+              <Input
+                id="mute-reason"
+                value={muteReason}
+                onChange={(e) => setMuteReason(e.target.value)}
+                maxLength={120}
+                placeholder="如：机房维护、电池更换"
+              />
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              静默期间仍会记录事件，只是不发送通知；到期后自动恢复推送。
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMuteOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={() => muteMutation.mutate()} disabled={muteMutation.isPending}>
+              <BellOff />
+              开始静默
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <UpsFormDialog open={editOpen} onOpenChange={setEditOpen} ups={ups} />
 

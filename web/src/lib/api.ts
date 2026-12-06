@@ -93,6 +93,9 @@ export const api = {
   deleteUps: (id: number) => request<{ ok: boolean }>(`/api/v1/ups/${id}`, { method: "DELETE" }),
   linkUps: (id: number, action: "confirm" | "unlink") =>
     request<{ ok: boolean }>(`/api/v1/ups/${id}/link`, { method: "POST", body: JSON.stringify({ action }) }),
+  muteUps: (id: number, minutes: number, reason: string) =>
+    request<Ups>(`/api/v1/ups/${id}/mute`, { method: "POST", body: JSON.stringify({ minutes, reason }) }),
+  unmuteUps: (id: number) => request<Ups>(`/api/v1/ups/${id}/mute`, { method: "DELETE" }),
   samples: (id: number, from: number, to: number, step: string) =>
     request<SamplesResponse>(`/api/v1/ups/${id}/samples${qs({ from, to, step })}`),
 
