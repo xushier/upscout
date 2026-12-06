@@ -151,6 +151,37 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestListEventsForExport(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().Unix()
+	insert := func(upsID int64, typ, level string, at int64) {
+		t.Helper()
+		if _, err := st.db.Exec(`INSERT INTO event(ups_id, type, level, message, created_at, notified) VALUES(?,?,?,?,?,0)`,
+			upsID, typ, level, typ, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(1, "ups.power.out", "critical", now-30)
+	insert(1, "alert.rule", "warning", now-20)
+	insert(2, "ups.lowbattery", "critical", now-10)
+
+	events, err := st.ListEventsForExport(now-25, 0, "", 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Type != "ups.lowbattery" || events[1].Type != "alert.rule" {
+		t.Fatalf("ListEventsForExport() = %+v", events)
+	}
+
+	filtered, err := st.ListEventsForExport(0, 0, "critical", 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered) != 1 || filtered[0].Type != "ups.power.out" {
+		t.Fatalf("按级别与 UPS 过滤失败: %+v", filtered)
+	}
+}
+
 func TestDigestStats(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now().Unix()

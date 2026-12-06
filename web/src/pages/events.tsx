@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BellOff, Loader2, RefreshCw } from "lucide-react";
+import { BellOff, Download, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { EventItem as EventItemType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ export default function EventsPage() {
   const [params, setParams] = useSearchParams();
   const level = params.get("level") ?? "all";
   const upsId = params.get("ups") ?? "all";
+  const [exporting, setExporting] = useState(false);
 
   const upsQuery = useQuery({
     queryKey: ["ups"],
@@ -58,6 +60,21 @@ export default function EventsPage() {
     setParams(next, { replace: true });
   }
 
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await api.exportEvents({
+        level: level === "all" ? undefined : level,
+        ups_id: upsId === "all" ? undefined : Number(upsId),
+      });
+      toast.success("事件已导出");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const upsItems = upsQuery.data?.items ?? [];
 
   return (
@@ -69,15 +86,21 @@ export default function EventsPage() {
             断电、恢复、低电量、通信异常与设备变更记录
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => query.refetch()}
-          disabled={query.isFetching}
-        >
-          <RefreshCw className={cn(query.isFetching && "animate-spin")} />
-          <span className="hidden sm:inline">刷新</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>
+            {exporting ? <Loader2 className="animate-spin" /> : <Download />}
+            <span className="hidden sm:inline">导出 CSV</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => query.refetch()}
+            disabled={query.isFetching}
+          >
+            <RefreshCw className={cn(query.isFetching && "animate-spin")} />
+            <span className="hidden sm:inline">刷新</span>
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

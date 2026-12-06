@@ -104,6 +104,58 @@ func (s *Store) HasEventSince(upsID int64, typ string, since int64) (bool, error
 	return n > 0, err
 }
 
+// ListEventsForExport 按时间范围、级别与 UPS 查询用于导出的事件，最多返回 limit 条。
+func (s *Store) ListEventsForExport(from, to int64, level string, upsID int64, limit int) ([]Event, error) {
+	if limit <= 0 || limit > 100000 {
+		limit = 100000
+	}
+	var where []string
+	var args []any
+	if from > 0 {
+		where = append(where, "created_at >= ?")
+		args = append(args, from)
+	}
+	if to > 0 {
+		where = append(where, "created_at <= ?")
+		args = append(args, to)
+	}
+	if level != "" {
+		where = append(where, "level = ?")
+		args = append(args, level)
+	}
+	if upsID > 0 {
+		where = append(where, "ups_id = ?")
+		args = append(args, upsID)
+	}
+	q := `SELECT id, ups_id, type, level, message, COALESCE(detail,''), created_at, notified FROM event`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	q += " ORDER BY id DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		var notified int
+		var ups sql.NullInt64
+		if err := rows.Scan(&e.ID, &ups, &e.Type, &e.Level, &e.Message, &e.Detail, &e.CreatedAt, &notified); err != nil {
+			return nil, err
+		}
+		if ups.Valid {
+			id := ups.Int64
+			e.UPSID = &id
+		}
+		e.Notified = notified == 1
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // EventDigestStats 是事件窗口内的汇总数据。
 type EventDigestStats struct {
 	Events        int64

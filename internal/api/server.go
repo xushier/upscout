@@ -86,6 +86,7 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/ups/{id}/samples", s.handleSamples)
 
 			r.Get("/events", s.handleListEvents)
+			r.Get("/events/export", s.handleExportEvents)
 
 			r.Get("/alerts", s.handleListAlerts)
 			r.Post("/alerts", s.handleCreateAlert)

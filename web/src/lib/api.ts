@@ -54,6 +54,38 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+async function download(path: string, fallbackName: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: "same-origin" });
+  } catch (err) {
+    throw new ApiError(0, "network_error", err instanceof Error ? err.message : "网络请求失败");
+  }
+  if (!res.ok) {
+    if (res.status === 401) {
+      window.dispatchEvent(new Event("upscout:unauthorized"));
+    }
+    let message = `导出失败 (HTTP ${res.status})`;
+    try {
+      const data = (await res.json()) as { error?: { message?: string } };
+      message = data?.error?.message ?? message;
+    } catch {
+      // 响应不是 JSON 时使用默认提示
+    }
+    throw new ApiError(res.status, "export_failed", message);
+  }
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = match?.[1] ?? fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function qs(params: Record<string, string | number | undefined | null>): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -101,6 +133,8 @@ export const api = {
 
   events: (params: { limit?: number; before?: number; level?: string; ups_id?: number }) =>
     request<EventsResponse>(`/api/v1/events${qs(params)}`),
+  exportEvents: (params: { from?: number; to?: number; level?: string; ups_id?: number } = {}) =>
+    download(`/api/v1/events/export${qs(params)}`, "upscout-events.csv"),
 
   alerts: (upsId?: number) => request<{ items: AlertRule[] }>(`/api/v1/alerts${qs({ ups_id: upsId })}`),
   createAlert: (body: AlertRuleInput) =>
