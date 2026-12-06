@@ -133,6 +133,34 @@ const TYPE_FIELDS: Record<ChannelType, FieldSpec[]> = {
   serverchan: [
     { key: "sendkey", label: "SendKey", secret: true, placeholder: "SCTxxxxxxxx" },
   ],
+  smtp: [
+    { key: "host", label: "SMTP 服务器", placeholder: "smtp.example.com" },
+    { key: "port", label: "端口", kind: "number", placeholder: "587" },
+    {
+      key: "encryption",
+      label: "加密方式",
+      options: [
+        { value: "starttls", label: "STARTTLS（推荐，587）" },
+        { value: "tls", label: "SSL/TLS（465）" },
+        { value: "none", label: "不加密（25）" },
+      ],
+    },
+    { key: "username", label: "用户名（可选）", placeholder: "alerts@example.com" },
+    {
+      key: "password",
+      label: "密码 / 授权码",
+      secret: true,
+      placeholder: "邮箱授权码",
+      help: "使用邮箱服务商提供的 SMTP 授权码，而不是网页登录密码",
+    },
+    { key: "from", label: "发件人", placeholder: "UPScout <alerts@example.com>" },
+    {
+      key: "to",
+      label: "收件人",
+      placeholder: "ops@example.com, oncall@example.com",
+      help: "多个收件人用逗号或分号分隔",
+    },
+  ],
 };
 
 function defaultsFor(type: ChannelType): Record<string, string> {
@@ -142,6 +170,10 @@ function defaultsFor(type: ChannelType): Record<string, string> {
   if (type === "webhook") fields.method = "POST";
   if (type === "wecom_app") fields.touser = "@all";
   if (type === "bark") fields.server = "https://api.day.app";
+  if (type === "smtp") {
+    fields.port = "587";
+    fields.encryption = "starttls";
+  }
   return fields;
 }
 
@@ -413,7 +445,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             >
               <p className="font-medium">
                 {testResult.ok
-                  ? `发送成功 · HTTP ${testResult.status ?? "—"} · ${testResult.latency_ms} ms`
+                  ? `发送成功${testResult.status ? ` · HTTP ${testResult.status}` : ""} · ${testResult.latency_ms} ms`
                   : `发送失败 · ${testResult.error ?? "未知错误"}`}
               </p>
               {testResult.response ? (

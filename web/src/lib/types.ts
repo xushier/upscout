@@ -117,7 +117,8 @@ export type ChannelType =
   | "feishu"
   | "bark"
   | "pushplus"
-  | "serverchan";
+  | "serverchan"
+  | "smtp";
 
 export interface Channel {
   id: number;

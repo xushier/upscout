@@ -27,6 +27,13 @@ func TestValidateConfigNewChannels(t *testing.T) {
 		{"pushplus missing token", "pushplus", `{}`, true},
 		{"serverchan ok", "serverchan", `{"sendkey":"s"}`, false},
 		{"serverchan missing key", "serverchan", `{}`, true},
+		{"smtp ok", "smtp", `{"host":"smtp.example.com","port":587,"from":"UPScout <a@example.com>","to":"b@example.com"}`, false},
+		{"smtp multiple recipients", "smtp", `{"host":"smtp.example.com","from":"a@example.com","to":"b@example.com; c@example.com"}`, false},
+		{"smtp missing host", "smtp", `{"from":"a@example.com","to":"b@example.com"}`, true},
+		{"smtp bad port", "smtp", `{"host":"smtp.example.com","port":70000,"from":"a@example.com","to":"b@example.com"}`, true},
+		{"smtp bad from", "smtp", `{"host":"smtp.example.com","from":"not-an-email","to":"b@example.com"}`, true},
+		{"smtp bad to", "smtp", `{"host":"smtp.example.com","from":"a@example.com","to":"not-an-email"}`, true},
+		{"smtp bad encryption", "smtp", `{"host":"smtp.example.com","encryption":"ssl","from":"a@example.com","to":"b@example.com"}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,7 +46,7 @@ func TestValidateConfigNewChannels(t *testing.T) {
 }
 
 func TestMaskConfigNewSecrets(t *testing.T) {
-	masked := MaskConfig(`{"secret":"SECret1234","device_key":"device5678","sendkey":"SCTabcd"}`)
+	masked := MaskConfig(`{"secret":"SECret1234","device_key":"device5678","sendkey":"SCTabcd","password":"mailpass1234"}`)
 	for _, want := range []string{"****1234", "****5678", "****abcd"} {
 		if !strings.Contains(masked, want) {
 			t.Fatalf("MaskConfig() = %s, 缺少脱敏片段 %s", masked, want)
@@ -47,6 +54,9 @@ func TestMaskConfigNewSecrets(t *testing.T) {
 	}
 	if strings.Contains(masked, "SECret1234") {
 		t.Fatalf("MaskConfig() 未脱敏 secret: %s", masked)
+	}
+	if strings.Contains(masked, "mailpass1234") {
+		t.Fatalf("MaskConfig() 未脱敏 password: %s", masked)
 	}
 }
 

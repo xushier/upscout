@@ -3,6 +3,7 @@ package notifier
 import (
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -162,13 +163,31 @@ func validateConfig(typ string, cfg map[string]any) error {
 		if cfgString(cfg, "sendkey") == "" {
 			return fmt.Errorf("Server酱 SendKey 不能为空")
 		}
+	case "smtp":
+		if cfgString(cfg, "host") == "" {
+			return fmt.Errorf("SMTP 服务器地址不能为空")
+		}
+		if port := cfgInt(cfg, "port", 587); port < 1 || port > 65535 {
+			return fmt.Errorf("SMTP 端口需在 1-65535 之间")
+		}
+		if _, err := mail.ParseAddress(cfgString(cfg, "from")); err != nil {
+			return fmt.Errorf("发件人地址不合法")
+		}
+		if _, err := parseRecipients(cfgString(cfg, "to")); err != nil {
+			return err
+		}
+		switch strings.ToLower(cfgString(cfg, "encryption")) {
+		case "", "starttls", "tls", "none":
+		default:
+			return fmt.Errorf("SMTP 加密方式需为 starttls/tls/none")
+		}
 	default:
 		return fmt.Errorf("未知渠道类型: %s", typ)
 	}
 	return nil
 }
 
-var secretKeys = []string{"token", "corpsecret", "bot_token", "secret", "device_key", "sendkey"}
+var secretKeys = []string{"token", "corpsecret", "bot_token", "secret", "device_key", "sendkey", "password"}
 
 // MaskConfig 将渠道配置中的密钥替换为 **** + 后 4 位。
 func MaskConfig(configJSON string) string {

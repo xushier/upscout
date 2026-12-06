@@ -6,6 +6,7 @@ import {
   Bird,
   Building2,
   Loader2,
+  Mail,
   Megaphone,
   MessageCircle,
   MessagesSquare,
@@ -53,6 +54,7 @@ const typeIcons: Record<ChannelType, LucideIcon> = {
   bark: Smartphone,
   pushplus: Megaphone,
   serverchan: Server,
+  smtp: Mail,
 };
 
 function levelVariant(level: Level): "default" | "warning" | "destructive" {

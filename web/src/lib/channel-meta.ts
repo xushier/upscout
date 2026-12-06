@@ -12,6 +12,7 @@ export const channelTypeLabels: Record<ChannelType, string> = {
   bark: "Bark",
   pushplus: "PushPlus",
   serverchan: "Server酱",
+  smtp: "SMTP 邮件",
 };
 
 export const channelTypeDescriptions: Record<ChannelType, string> = {
@@ -26,4 +27,5 @@ export const channelTypeDescriptions: Record<ChannelType, string> = {
   bark: "Bark 推送到 iPhone，支持自建服务器",
   pushplus: "PushPlus 微信消息推送",
   serverchan: "Server酱微信消息推送",
+  smtp: "通过 SMTP 服务器发送邮件通知",
 };
