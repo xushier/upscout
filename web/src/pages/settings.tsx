@@ -40,6 +40,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -132,6 +140,7 @@ export default function SettingsPage() {
   const [collect, setCollect] = useState({ interval: "", timeout: "", fail: "" });
   const [alert, setAlert] = useState({ battery: "", runtime: "", age: "" });
   const [retain, setRetain] = useState({ sample: "", agg: "" });
+  const [digest, setDigest] = useState({ enabled: false, hour: "8" });
 
   const [account, setAccount] = useState({
     username: "",
@@ -161,6 +170,10 @@ export default function SettingsPage() {
     setRetain({
       sample: String(s["retain.sample_days"]),
       agg: String(s["retain.agg_days"]),
+    });
+    setDigest({
+      enabled: s["notify.digest_enabled"],
+      hour: String(s["notify.digest_hour"]),
     });
   }, [settingsQuery.data]);
 
@@ -279,6 +292,17 @@ export default function SettingsPage() {
     saveMutation.mutate({ "retain.sample_days": sample, "retain.agg_days": agg });
   }
 
+  function saveDigest() {
+    const hour = Number(digest.hour);
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+      return toast.error("发送时间需在 0-23 点之间");
+    }
+    saveMutation.mutate({
+      "notify.digest_enabled": digest.enabled,
+      "notify.digest_hour": hour,
+    });
+  }
+
   function onAccountSubmit(e: FormEvent) {
     e.preventDefault();
     if (!account.username.trim()) return toast.error("用户名不能为空");
@@ -324,7 +348,9 @@ export default function SettingsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold tracking-tight md:text-2xl">设置</h1>
-        <p className="mt-1 text-xs text-muted-foreground md:text-sm">外观、采集参数、告警阈值与账号安全</p>
+        <p className="mt-1 text-xs text-muted-foreground md:text-sm">
+          外观、采集参数、告警阈值、巡检摘要与账号安全
+        </p>
       </div>
 
       <Section title="外观" description="主题模式与主题色会同步保存到服务端">
@@ -495,6 +521,52 @@ export default function SettingsPage() {
             onChange={(v) => setRetain((prev) => ({ ...prev, agg: v }))}
             hint="默认 365 天，用于 7 天/30 天/1 年曲线"
           />
+        </div>
+      </Section>
+
+      <Section
+        title="每日巡检摘要"
+        description="每天定时汇总节点状态、近 24 小时事件与断电情况，推送到所有已启用的通知渠道"
+        footer={
+          <Button size="sm" onClick={saveDigest} disabled={saveMutation.isPending}>
+            {saveMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+            保存摘要设置
+          </Button>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-3">
+          <div>
+            <p className="text-sm font-medium">启用每日摘要</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              摘要会忽略渠道最低级别与冷却限制；没有异常时也会明确说明。
+            </p>
+          </div>
+          <Switch
+            checked={digest.enabled}
+            onCheckedChange={(checked) => setDigest((prev) => ({ ...prev, enabled: checked }))}
+            aria-label="启用每日巡检摘要"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="digest-hour">发送时间</Label>
+          <Select
+            value={digest.hour}
+            onValueChange={(value) => setDigest((prev) => ({ ...prev, hour: value }))}
+          >
+            <SelectTrigger id="digest-hour" className="max-w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from({ length: 24 }, (_, hour) => (
+                <SelectItem key={hour} value={String(hour)}>
+                  {String(hour).padStart(2, "0")}:00
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-muted-foreground">
+            按服务器本地时区判断，每天最多发送一次；未启用通知渠道时仅记录事件。
+          </p>
         </div>
       </Section>
 

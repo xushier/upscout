@@ -554,6 +554,7 @@ func (m *Manager) janitor(ctx context.Context) {
 	if err := m.store.Aggregate(now-24*3600, now); err != nil {
 		m.logger.Warn("启动聚合失败", "error", err)
 	}
+	m.maybeSendDigest(ctx)
 	aggTicker := time.NewTicker(time.Minute)
 	cleanTicker := time.NewTicker(time.Hour)
 	defer aggTicker.Stop()
@@ -563,8 +564,9 @@ func (m *Manager) janitor(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-aggTicker.C:
-			now := time.Now().Unix()
-			if err := m.store.Aggregate(now-2*3600, now); err != nil {
+			now := time.Now()
+			m.maybeSendDigest(ctx)
+			if err := m.store.Aggregate(now.Unix()-2*3600, now.Unix()); err != nil {
 				m.logger.Warn("聚合采样失败", "error", err)
 			}
 		case <-cleanTicker.C:
@@ -578,6 +580,92 @@ func (m *Manager) janitor(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// maybeSendDigest 在到达设定时间且当天尚未发送时生成并推送每日巡检摘要。
+func (m *Manager) maybeSendDigest(ctx context.Context) {
+	cfg, err := m.store.GetSettings()
+	if err != nil {
+		m.logger.Warn("读取每日摘要设置失败", "error", err)
+		return
+	}
+	if !cfg.DigestEnabled {
+		return
+	}
+	now := time.Now()
+	if now.Hour() != cfg.DigestHour {
+		return
+	}
+	today := now.Format("2006-01-02")
+	if cfg.DigestLast == today {
+		return
+	}
+	title, body := m.buildDigest(now, cfg.BatteryAge)
+	sendCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	sent := false
+	if m.notifier != nil {
+		sent = m.notifier.SendDigest(sendCtx, title, body)
+	}
+	if _, err := m.store.CreateEvent(nil, "system.digest", "info", body, "", sent); err != nil {
+		m.logger.Warn("写入每日摘要事件失败", "error", err)
+	}
+	if err := m.store.SaveDigestLast(today); err != nil {
+		m.logger.Warn("记录每日摘要发送日期失败", "error", err)
+	}
+	m.logger.Info("每日巡检摘要已生成", "sent", sent, "title", title)
+}
+
+// buildDigest 汇总运行时状态与近 24 小时事件，生成摘要标题与正文。
+func (m *Manager) buildDigest(now time.Time, batteryAgeLimit int) (string, string) {
+	m.mu.Lock()
+	nodes := make([]DigestNode, 0, len(m.ups))
+	var activeOutage int64
+	for _, u := range m.ups {
+		if !u.Enabled {
+			continue
+		}
+		node := DigestNode{
+			Name: u.Name, Host: u.Host, Status: "UNKNOWN",
+			Muted: u.MutedUntil > now.Unix(),
+		}
+		if st, ok := m.states[u.ID]; ok {
+			if st.status != "" {
+				node.Status = st.status
+			}
+			node.LineV = st.reading.LineV
+			node.LoadPct = st.reading.LoadPct
+			node.BCharge = st.reading.BCharge
+			node.TimeLeft = st.reading.TimeLeft
+			node.LastSuccess = st.lastSuccess
+			if st.outageStart > 0 && now.Unix() > st.outageStart {
+				activeOutage += now.Unix() - st.outageStart
+			}
+			date := strings.TrimSpace(u.BatteryDate)
+			if date == "" {
+				date = strings.TrimSpace(st.reading.BattDate)
+			}
+			if months, ok := BatteryAgeMonths(date, now); ok {
+				node.BatteryAgeMonths = months
+			}
+		}
+		nodes = append(nodes, node)
+	}
+	m.mu.Unlock()
+
+	stats := DigestStats{BatteryAgeLimit: batteryAgeLimit}
+	raw, err := m.store.DigestStats(now.Unix() - 24*3600)
+	if err != nil {
+		m.logger.Warn("统计每日摘要事件失败", "error", err)
+	} else {
+		stats.Events = raw.Events
+		stats.Critical = raw.Critical
+		stats.Warning = raw.Warning
+		stats.Outages = raw.Outages
+		stats.OutageSeconds = raw.OutageSeconds
+	}
+	stats.OutageSeconds += activeOutage
+	return BuildDigest(nodes, stats, now)
 }
 
 func pct(v *float64) string {

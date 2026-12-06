@@ -14,6 +14,12 @@ type Settings struct {
 	BatteryAge    int     `json:"alert.battery_age_months"`
 	SampleDays    int     `json:"retain.sample_days"`
 	AggDays       int     `json:"retain.agg_days"`
+	// DigestEnabled 控制是否启用每日巡检摘要。
+	DigestEnabled bool `json:"notify.digest_enabled"`
+	// DigestHour 是每日摘要的发送小时（0-23，服务器本地时区）。
+	DigestHour int `json:"notify.digest_hour"`
+	// DigestLast 是最近一次发送摘要的日期（YYYY-MM-DD），仅内部使用。
+	DigestLast string `json:"-"`
 }
 
 // DefaultSettings 返回内置默认值，同时作为解析失败时的兜底。
@@ -24,6 +30,7 @@ func DefaultSettings() Settings {
 		BatteryLow: 20, RuntimeLow: 5,
 		BatteryAge: 36,
 		SampleDays: 7, AggDays: 365,
+		DigestEnabled: false, DigestHour: 8,
 	}
 }
 
@@ -65,6 +72,15 @@ func (s *Store) GetSettings() (Settings, error) {
 	cfg.BatteryAge = intValue(m, "alert.battery_age_months", cfg.BatteryAge)
 	cfg.SampleDays = intValue(m, "retain.sample_days", cfg.SampleDays)
 	cfg.AggDays = intValue(m, "retain.agg_days", cfg.AggDays)
+	if v, ok := m["notify.digest_enabled"]; ok {
+		if b, err := strconv.ParseBool(v); err == nil {
+			cfg.DigestEnabled = b
+		}
+	}
+	cfg.DigestHour = intValue(m, "notify.digest_hour", cfg.DigestHour)
+	if v, ok := m["notify.digest_last"]; ok {
+		cfg.DigestLast = v
+	}
 	return cfg, nil
 }
 
@@ -99,6 +115,8 @@ func (s *Store) SaveSettings(cfg Settings) error {
 		"alert.battery_age_months": strconv.Itoa(cfg.BatteryAge),
 		"retain.sample_days":       strconv.Itoa(cfg.SampleDays),
 		"retain.agg_days":          strconv.Itoa(cfg.AggDays),
+		"notify.digest_enabled":    strconv.FormatBool(cfg.DigestEnabled),
+		"notify.digest_hour":       strconv.Itoa(cfg.DigestHour),
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -111,6 +129,13 @@ func (s *Store) SaveSettings(cfg Settings) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// SaveDigestLast 记录最近一次发送每日摘要的日期，避免同一天重复发送。
+func (s *Store) SaveDigestLast(date string) error {
+	_, err := s.db.Exec(`INSERT INTO setting(key, value) VALUES('notify.digest_last', ?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, date)
+	return err
 }
 
 // SaveAppearance 只更新外观设置，供前端快速切换主题。

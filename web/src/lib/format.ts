@@ -105,6 +105,7 @@ export const eventTypeTitles: Record<string, string> = {
   "alert.rule": "自定义告警触发",
   "alert.rule.clear": "自定义告警恢复",
   "system.started": "UPScout 已启动",
+  "system.digest": "每日巡检摘要",
 };
 
 export function eventTitle(type: string, fallback?: string): string {

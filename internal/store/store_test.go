@@ -134,6 +134,46 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if got.Interval != 15 || got.BatteryLow != 25 || got.Theme != "emerald" || got.BatteryAge != 48 {
 		t.Fatalf("设置未保存: %+v", got)
 	}
+	cfg.DigestEnabled = true
+	cfg.DigestHour = 7
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveDigestLast("2026-12-06"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.DigestEnabled || got.DigestHour != 7 || got.DigestLast != "2026-12-06" {
+		t.Fatalf("每日摘要设置未保存: %+v", got)
+	}
+}
+
+func TestDigestStats(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().Unix()
+	insert := func(upsID int64, typ, level string, at int64) {
+		t.Helper()
+		if _, err := st.db.Exec(`INSERT INTO event(ups_id, type, level, message, created_at, notified) VALUES(?,?,?,?,?,0)`,
+			upsID, typ, level, typ, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(1, "ups.power.out", "critical", now-200)
+	insert(1, "ups.power.back", "info", now-140)
+	insert(1, "ups.lowbattery", "critical", now-100)
+	insert(2, "ups.power.out", "critical", now-50)
+	insert(2, "alert.rule", "warning", now-10)
+
+	got, err := st.DigestStats(now - 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Events != 5 || got.Critical != 3 || got.Warning != 1 || got.Outages != 2 || got.OutageSeconds != 60 {
+		t.Fatalf("DigestStats = %+v", got)
+	}
 }
 
 func TestAlertRulesAndBatteryDate(t *testing.T) {

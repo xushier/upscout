@@ -151,6 +151,42 @@ func (n *Notifier) Notify(ctx context.Context, ev Event) bool {
 	return anyOK
 }
 
+// SendDigest 将每日摘要发送到所有已启用渠道。
+// 摘要属于用户显式启用的功能，忽略渠道最低级别与冷却限制。
+func (n *Notifier) SendDigest(ctx context.Context, title, body string) bool {
+	channels, err := n.store.ListChannels()
+	if err != nil {
+		n.logger.Error("读取通知渠道失败", "error", err)
+		return false
+	}
+	msg := message{
+		Title:     title,
+		Body:      body,
+		Level:     "info",
+		EventType: "system.digest",
+		Time:      time.Now(),
+	}
+	anyOK := false
+	for _, ch := range channels {
+		if !ch.Enabled {
+			continue
+		}
+		cfg, err := decodeConfig(ch.Config)
+		if err != nil {
+			n.logger.Error("渠道配置无效", "channel", ch.Name, "error", err)
+			continue
+		}
+		status, resp, err := send(ctx, n.client, ch.Type, cfg, msg)
+		if err != nil {
+			n.logger.Warn("每日摘要发送失败", "channel", ch.Name, "type", ch.Type, "status", status, "error", err, "response", truncate(resp, 300))
+			continue
+		}
+		anyOK = true
+		n.logger.Info("每日摘要已发送", "channel", ch.Name, "type", ch.Type)
+	}
+	return anyOK
+}
+
 // TestResult 是测试通知结果。
 type TestResult struct {
 	OK        bool   `json:"ok"`

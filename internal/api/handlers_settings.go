@@ -88,6 +88,20 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				}
 				cfg.BatteryAge = v
 			}
+		case "notify.digest_enabled":
+			var v bool
+			if err := json.Unmarshal(raw, &v); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_config", "每日摘要开关格式错误")
+				return
+			}
+			cfg.DigestEnabled = v
+		case "notify.digest_hour":
+			var v int
+			if err := json.Unmarshal(raw, &v); err != nil || v < 0 || v > 23 {
+				writeError(w, http.StatusBadRequest, "invalid_config", "每日摘要发送时间需在 0-23 点之间")
+				return
+			}
+			cfg.DigestHour = v
 		case "alert.battery_low", "alert.runtime_low":
 			var v float64
 			if err := json.Unmarshal(raw, &v); err != nil {

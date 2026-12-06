@@ -103,3 +103,57 @@ func (s *Store) HasEventSince(upsID int64, typ string, since int64) (bool, error
 	err := s.db.QueryRow(`SELECT COUNT(1) FROM event WHERE ups_id=? AND type=? AND created_at>=?`, upsID, typ, since).Scan(&n)
 	return n > 0, err
 }
+
+// EventDigestStats 是事件窗口内的汇总数据。
+type EventDigestStats struct {
+	Events        int64
+	Critical      int64
+	Warning       int64
+	Outages       int64
+	OutageSeconds int64
+}
+
+// DigestStats 统计 since 之后的事件数量、级别分布与断电时长。
+// 断电时长按同一 UPS 的 ups.power.out / ups.power.back 事件配对计算。
+func (s *Store) DigestStats(since int64) (EventDigestStats, error) {
+	var out EventDigestStats
+	err := s.db.QueryRow(`SELECT COUNT(*),
+			COALESCE(SUM(CASE WHEN level='critical' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN level='warning' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN type='ups.power.out' THEN 1 ELSE 0 END), 0)
+		FROM event WHERE created_at>=?`, since).
+		Scan(&out.Events, &out.Critical, &out.Warning, &out.Outages)
+	if err != nil {
+		return out, err
+	}
+
+	rows, err := s.db.Query(`SELECT ups_id, type, created_at FROM event
+		WHERE created_at>=? AND type IN ('ups.power.out','ups.power.back')
+		ORDER BY ups_id, created_at, id`, since)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	starts := map[int64]int64{}
+	for rows.Next() {
+		var ups sql.NullInt64
+		var typ string
+		var ts int64
+		if err := rows.Scan(&ups, &typ, &ts); err != nil {
+			return out, err
+		}
+		key := ups.Int64
+		switch typ {
+		case "ups.power.out":
+			if starts[key] == 0 {
+				starts[key] = ts
+			}
+		case "ups.power.back":
+			if start := starts[key]; start > 0 && ts > start {
+				out.OutageSeconds += ts - start
+			}
+			delete(starts, key)
+		}
+	}
+	return out, rows.Err()
+}

@@ -158,6 +158,8 @@ export interface Settings {
   "alert.battery_age_months": number;
   "retain.sample_days": number;
   "retain.agg_days": number;
+  "notify.digest_enabled": boolean;
+  "notify.digest_hour": number;
 }
 
 export interface ApiToken {

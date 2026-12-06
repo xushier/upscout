@@ -4,6 +4,7 @@ import {
   BatteryWarning,
   BellOff,
   BellRing,
+  ClipboardList,
   Rocket,
   RefreshCcw,
   Wifi,
@@ -28,6 +29,7 @@ const eventIcons: Record<string, LucideIcon> = {
   "alert.rule": BellRing,
   "alert.rule.clear": BellOff,
   "system.started": Rocket,
+  "system.digest": ClipboardList,
 };
 
 const levelIconClass: Record<Level, string> = {
