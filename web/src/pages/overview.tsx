@@ -9,6 +9,8 @@ import {
   Plus,
   PlugZap,
   RefreshCw,
+  Search,
+  SearchX,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
@@ -28,6 +30,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/status-badge";
 import { MiniChart } from "@/components/mini-chart";
 import { EmptyState } from "@/components/empty-state";
@@ -95,6 +99,9 @@ export default function OverviewPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Ups | null>(null);
   const [deleting, setDeleting] = useState<Ups | null>(null);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("default");
 
   const upsQuery = useQuery({
     queryKey: ["ups"],
@@ -133,6 +140,39 @@ export default function OverviewPage() {
     }
     return { online, battery, abnormal };
   }, [items]);
+
+  const filtered = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    const result = items.filter((u) => {
+      if (statusFilter === "online" && u.status !== "ONLINE") return false;
+      if (statusFilter === "onbatt" && u.status !== "ONBATT") return false;
+      if (
+        statusFilter === "abnormal" &&
+        u.status !== "LOWBATT" &&
+        u.status !== "COMM_LOST" &&
+        u.status !== "UNKNOWN"
+      ) {
+        return false;
+      }
+      if (statusFilter === "disabled" && u.enabled) return false;
+      if (!keyword) return true;
+      return [u.name, u.host, u.hostname, u.model, u.serialno].some((value) =>
+        (value ?? "").toLowerCase().includes(keyword),
+      );
+    });
+    if (sortBy === "name") {
+      result.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    } else if (sortBy === "status") {
+      const rank: Record<string, number> = { LOWBATT: 0, COMM_LOST: 1, ONBATT: 2, UNKNOWN: 3, ONLINE: 4 };
+      result.sort((a, b) => {
+        const diff = (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
+        return diff !== 0 ? diff : b.updated_at - a.updated_at;
+      });
+    } else if (sortBy === "updated") {
+      result.sort((a, b) => b.updated_at - a.updated_at);
+    }
+    return result;
+  }, [items, query, statusFilter, sortBy]);
 
   function openCreate() {
     setEditing(null);
@@ -203,8 +243,69 @@ export default function OverviewPage() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((u) => (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-[260px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索名称、地址、型号或序列号"
+                aria-label="搜索 UPS"
+                className="h-9 pl-8"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="h-9 w-[130px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部状态</SelectItem>
+                <SelectItem value="online">在线</SelectItem>
+                <SelectItem value="onbatt">电池供电</SelectItem>
+                <SelectItem value="abnormal">异常/未知</SelectItem>
+                <SelectItem value="disabled">已停用</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={sortBy} onValueChange={setSortBy}>
+              <SelectTrigger className="h-9 w-[130px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">默认顺序</SelectItem>
+                <SelectItem value="updated">最近更新</SelectItem>
+                <SelectItem value="name">名称</SelectItem>
+                <SelectItem value="status">状态优先</SelectItem>
+              </SelectContent>
+            </Select>
+            {query.trim() || statusFilter !== "all" ? (
+              <span className="text-xs text-muted-foreground">
+                显示 {filtered.length} / {items.length} 个节点
+              </span>
+            ) : null}
+          </div>
+
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title="没有匹配的 UPS"
+              description="尝试调整搜索关键词或状态筛选条件"
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setQuery("");
+                    setStatusFilter("all");
+                  }}
+                >
+                  清除筛选
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((u) => (
             <div
               key={u.id}
               role="link"
@@ -308,7 +409,9 @@ export default function OverviewPage() {
                 </CardContent>
               </Card>
             </div>
-          ))}
+              ))}
+            </div>
+          )}
         </div>
       )}
 
